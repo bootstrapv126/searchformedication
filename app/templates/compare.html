@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}So sánh thuốc{% endblock %}
+{% block nav_cmp %}active{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>So sánh tờ HDSD</h1>
+  <div class="searchbox">
+    <input id="cmp-input" type="search" placeholder="Thêm thuốc để so sánh (tối đa 4)…" autocomplete="off">
+    <ul id="cmp-suggest" class="suggest" hidden></ul>
+  </div>
+  <div class="tags">
+    {% for d in cmp.drugs %}<span class="tag">{{ d.title }} <a href="#" data-remove="{{ d.id }}" title="Bỏ">×</a></span>{% endfor %}
+  </div>
+</section>
+{% if cmp.drugs %}
+<div class="cmp-wrap">
+<table class="cmp">
+  <thead><tr><th>Mục</th>{% for d in cmp.drugs %}<th><a href="/thuoc/{{ d.id }}">{{ d.title }}</a><div class="muted">{{ d.category }}</div></th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for r in cmp.rows %}
+  <tr><th>{{ r.label }}</th>{% for c in r.cells %}<td><div class="cell">{{ c or "—" }}</div></td>{% endfor %}</tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script>initCompare({{ ids|tojson }});</script>{% endblock %}

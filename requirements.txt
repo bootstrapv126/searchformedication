@@ -1,0 +1,9 @@
+fastapi>=0.110
+uvicorn[standard]>=0.29
+jinja2>=3.1
+pymupdf>=1.24
+rapidfuzz>=3.6
+requests>=2.31
+# OCR cho PDF dạng scan (tuỳ chọn, cần cài thêm Tesseract + gói ngôn ngữ "vie"):
+# pytesseract>=0.3.10
+# pillow>=10

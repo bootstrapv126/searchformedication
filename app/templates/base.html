@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Tra cứu thuốc{% endblock %} · Tra cứu thuốc chuyên sâu</title>
+<link rel="stylesheet" href="/static/style.css?v={{ version }}">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/"><span class="logo">℞</span> Tra cứu thuốc</a>
+  <nav>
+    <a href="/" class="{% block nav_search %}{% endblock %}">Tìm kiếm</a>
+    <a href="/tuong-tac" class="{% block nav_inter %}{% endblock %}">Kiểm tra tương tác</a>
+    <a href="/so-sanh" class="{% block nav_cmp %}{% endblock %}">So sánh</a>
+  </nav>
+  <span class="count">{{ drug_count }} tờ HDSD</span>
+</header>
+<main>{% block content %}{% endblock %}</main>
+<footer>
+  Thông tin trích từ tờ hướng dẫn sử dụng của nhà sản xuất, chỉ mang tính tham khảo cho nhân viên y tế —
+  không thay thế đánh giá lâm sàng. Luôn đối chiếu bản PDF gốc.
+</footer>
+<script src="/static/app.js?v={{ version }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

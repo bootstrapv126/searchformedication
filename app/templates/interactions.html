@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Kiểm tra tương tác{% endblock %}
+{% block nav_inter %}active{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Kiểm tra tương tác giữa các thuốc</h1>
+  <p class="muted">Chọn từ 2 đến 10 thuốc (trong kho) hoặc gõ tên hoạt chất bất kỳ (VD: warfarin, rượu, bưởi) rồi nhấn Enter.
+  Hệ thống quét mục <b>Tương tác</b>, <b>Chống chỉ định</b>, <b>Thận trọng</b> của từng tờ HDSD để tìm đề cập tới thuốc kia,
+  và cảnh báo <b>trùng hoạt chất</b>.</p>
+  <div class="searchbox">
+    <input id="inter-input" type="search" placeholder="Thêm thuốc hoặc hoạt chất…" autocomplete="off">
+    <ul id="inter-suggest" class="suggest" hidden></ul>
+  </div>
+  <div id="inter-items" class="tags"></div>
+  <button id="inter-run" class="btn" disabled>Kiểm tra</button>
+</section>
+<section id="inter-results"></section>
+<p class="warn small">Kết quả được tìm tự động từ văn bản tờ HDSD. "Không tìm thấy đề cập" <b>không</b> có nghĩa là an toàn —
+tờ HDSD thường chỉ nêu tương tác theo nhóm thuốc. Mức độ (cao/trung bình) là gợi ý theo từ khoá, cần thẩm định chuyên môn.</p>
+{% endblock %}
+{% block scripts %}<script>initInteractions();</script>{% endblock %}

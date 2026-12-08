@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}{{ d.title }}{% endblock %}
+{% block content %}
+<div class="drug-layout">
+  <aside class="toc">
+    <a href="javascript:history.back()" class="back">← Quay lại</a>
+    <h3>Mục lục</h3>
+    <ul>
+      {% for s in d.sections %}
+      <li><a href="#s{{ loop.index }}">{{ s.label }}{% if s.hits %} <span class="badge">{{ s.hits }}</span>{% endif %}</a></li>
+      {% endfor %}
+    </ul>
+    <div class="toc-actions">
+      <input id="find-in-page" type="search" placeholder="Tìm trong tờ này…" value="{{ q }}">
+    </div>
+  </aside>
+  <article class="drug">
+    <header class="drug-head">
+      <div class="cat">{{ d.category }}</div>
+      <h1>{{ d.title }}</h1>
+      <dl class="facts">
+        {% if d.ingredient_list %}<dt>Hoạt chất</dt><dd>{{ d.ingredient_list|join(" · ") }}</dd>{% endif %}
+        {% if d.atc %}<dt>Mã ATC</dt><dd>{{ d.atc }}</dd>{% endif %}
+        {% if d.pharm_group %}<dt>Nhóm dược lý</dt><dd>{{ d.pharm_group }}</dd>{% endif %}
+        {% if d.manufacturer %}<dt>Nhà sản xuất</dt><dd>{{ d.manufacturer }}</dd>{% endif %}
+      </dl>
+      <div class="actions">
+        {% if has_pdf %}<a class="btn" href="/pdf/{{ d.id }}" target="_blank" rel="noopener">Mở PDF</a>{% endif %}
+        {% if d.drive_url %}<a class="btn ghost" href="{{ d.drive_url }}" target="_blank" rel="noopener">Bản gốc trên Google Drive</a>{% endif %}
+        <a class="btn ghost" href="/tuong-tac?add={{ d.id }}">Kiểm tra tương tác</a>
+        <a class="btn ghost" href="/so-sanh?ids={{ d.id }}">So sánh</a>
+      </div>
+      {% if d.char_count < 50 %}<p class="warn">Không trích được chữ từ PDF này (có thể là bản scan). Hãy cài OCR rồi lập chỉ mục lại, hoặc xem PDF gốc.</p>{% endif %}
+    </header>
+    {% for s in d.sections %}
+    <section class="sec" id="s{{ loop.index }}" data-key="{{ s.key }}">
+      <h2>{{ s.label }} {% if s.title and s.title != s.label %}<small>{{ s.title }}</small>{% endif %}</h2>
+      <div class="sec-body">{{ s.html|safe }}</div>
+    </section>
+    {% endfor %}
+    {% if related %}
+    <section class="sec related">
+      <h2>Thuốc cùng hoạt chất / cùng ATC</h2>
+      <ul>{% for r in related %}<li><a href="/thuoc/{{ r.id }}">{{ r.title }}</a> <span class="muted">— {{ r.reason }}{% if r.same_set %} (thay thế tương đương){% endif %}</span></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+  </article>
+</div>
+{% endblock %}
+{% block scripts %}<script>initDrugPage();</script>{% endblock %}

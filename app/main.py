@@ -1,0 +1,155 @@
+"""Web app FastAPI."""
+
+from __future__ import annotations
+
+import base64
+import secrets
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel
+
+from . import __version__
+from .config import get_settings
+from .search import SearchEngine, highlight_html
+from .sections import SECTION_LABELS, SECTION_ORDER
+
+settings = get_settings()
+engine = SearchEngine(settings.db_path)
+HERE = Path(__file__).parent
+
+app = FastAPI(title="Tra cứu thuốc chuyên sâu", version=__version__)
+app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+templates = Jinja2Templates(directory=HERE / "templates")
+
+FILTER_SECTIONS = [k for k in SECTION_ORDER if k not in ("tong_quan", "mo_ta", "nha_san_xuat")]
+
+
+@app.middleware("http")
+async def basic_auth(request: Request, call_next):
+    """Bảo vệ bằng mật khẩu nếu đặt APP_USERNAME/APP_PASSWORD."""
+    if settings.app_username and settings.app_password and request.url.path != "/healthz":
+        header = request.headers.get("authorization", "")
+        ok = False
+        if header.lower().startswith("basic "):
+            try:
+                user, _, pwd = base64.b64decode(header[6:]).decode("utf-8").partition(":")
+                ok = secrets.compare_digest(user, settings.app_username) and secrets.compare_digest(
+                    pwd, settings.app_password)
+            except Exception:
+                ok = False
+        if not ok:
+            return Response("Cần đăng nhập", status_code=401,
+                            headers={"WWW-Authenticate": 'Basic realm="Tra cuu thuoc", charset="UTF-8"'})
+    return await call_next(request)
+
+
+def _ctx(request: Request, **kw) -> dict:
+    engine.refresh()
+    return {
+        "request": request, "categories": engine.categories, "drug_count": len(engine.drugs),
+        "sections": [(k, SECTION_LABELS[k]) for k in FILTER_SECTIONS], "version": __version__, **kw,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Trang HTML
+# ---------------------------------------------------------------------------
+
+@app.get("/", response_class=HTMLResponse)
+def home(request: Request):
+    return templates.TemplateResponse(request, "index.html", _ctx(request))
+
+
+@app.get("/thuoc/{drug_id}", response_class=HTMLResponse)
+def drug_page(request: Request, drug_id: int, q: str = ""):
+    d = engine.drug(drug_id)
+    if not d:
+        raise HTTPException(404, "Không tìm thấy thuốc")
+    rx = engine.plan(q).highlight_regex() if q.strip() else None
+    for s in d["sections"]:
+        s["html"] = highlight_html(s["content"], rx)
+        s["hits"] = s["html"].count("<mark>")
+    return templates.TemplateResponse(request, "drug.html", _ctx(
+        request, d=d, q=q, related=engine.related(drug_id), has_pdf=(settings.pdf_dir / d["file_path"]).exists()))
+
+
+@app.get("/tuong-tac", response_class=HTMLResponse)
+def interactions_page(request: Request):
+    return templates.TemplateResponse(request, "interactions.html", _ctx(request))
+
+
+@app.get("/so-sanh", response_class=HTMLResponse)
+def compare_page(request: Request, ids: str = ""):
+    id_list = [int(x) for x in ids.split(",") if x.strip().isdigit()][:4]
+    return templates.TemplateResponse(request, "compare.html", _ctx(request, cmp=engine.compare(id_list), ids=id_list))
+
+
+@app.get("/pdf/{drug_id}")
+def pdf(drug_id: int):
+    d = engine.drug(drug_id)
+    if not d:
+        raise HTTPException(404)
+    path = (settings.pdf_dir / d["file_path"]).resolve()
+    if not path.is_relative_to(settings.pdf_dir) or not path.exists():
+        raise HTTPException(404, "Không có file PDF trên máy chủ")
+    return FileResponse(path, media_type="application/pdf", content_disposition_type="inline",
+                        filename=d["file_name"])
+
+
+# ---------------------------------------------------------------------------
+# API JSON
+# ---------------------------------------------------------------------------
+
+@app.get("/api/search")
+def api_search(q: str = "", section: str | None = None, category: str | None = None,
+               limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0), smart: bool = True):
+    if section and section not in SECTION_LABELS:
+        raise HTTPException(400, "Mục không hợp lệ")
+    return engine.search(q, section=section, category=category or None, limit=limit, offset=offset, smart=smart)
+
+
+@app.get("/api/suggest")
+def api_suggest(q: str = "", limit: int = Query(8, ge=1, le=20)):
+    return engine.suggest(q, limit)
+
+
+@app.get("/api/drugs/{drug_id}")
+def api_drug(drug_id: int):
+    d = engine.drug(drug_id)
+    if not d:
+        raise HTTPException(404)
+    return d
+
+
+class InteractionRequest(BaseModel):
+    items: list[str]
+
+
+@app.post("/api/interactions")
+def api_interactions(body: InteractionRequest):
+    items = [i for i in body.items if i.strip()][:10]
+    if len(items) < 2:
+        raise HTTPException(400, "Cần ít nhất 2 thuốc")
+    return engine.interactions(items)
+
+
+@app.get("/api/stats")
+def api_stats():
+    engine.refresh()
+    c = engine.conn
+    return {
+        "drugs": len(engine.drugs),
+        "categories": {cat: sum(1 for d in engine.drugs if d["category"] == cat) for cat in engine.categories},
+        "sections": c.execute("SELECT count(*) FROM sections").fetchone()[0],
+        "no_text": c.execute("SELECT count(*) FROM drugs WHERE char_count < 50").fetchone()[0],
+        "terms": len(engine.vocab),
+    }
+
+
+@app.get("/healthz")
+def healthz():
+    return JSONResponse({"ok": True})

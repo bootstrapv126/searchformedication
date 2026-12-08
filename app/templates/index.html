@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block nav_search %}active{% endblock %}
+{% block content %}
+<section class="search-hero">
+  <form id="search-form" autocomplete="off" onsubmit="return false">
+    <div class="searchbox">
+      <input id="q" name="q" type="search" placeholder="Tên thuốc, hoạt chất, bệnh, triệu chứng… VD: doxazosin tương tác sildenafil" autofocus>
+      <kbd>/</kbd>
+      <ul id="suggest" class="suggest" hidden></ul>
+    </div>
+    <div class="filters">
+      <select id="category" aria-label="Nhóm">
+        <option value="">Tất cả nhóm</option>
+        {% for c in categories %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+      </select>
+      <label class="toggle"><input type="checkbox" id="smart" checked> Tìm thông minh</label>
+    </div>
+    <div class="chips" id="section-chips">
+      <button type="button" class="chip active" data-section="">Mọi mục</button>
+      {% for k, label in sections %}<button type="button" class="chip" data-section="{{ k }}">{{ label }}</button>{% endfor %}
+    </div>
+  </form>
+  <p class="hint">Gõ không dấu cũng được · Tự hiểu "liều dùng", "chống chỉ định", "tương tác", "có thai"… trong câu ·
+    Dùng <code>"ngoặc kép"</code> để tìm cụm chính xác · Tự sửa lỗi chính tả tên hoạt chất.</p>
+</section>
+<section id="status" class="status"></section>
+<section id="results" class="results"></section>
+<div id="pager" class="pager"></div>
+{% endblock %}
+{% block scripts %}<script>initSearch();</script>{% endblock %}
