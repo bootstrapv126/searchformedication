@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Lịch sử tra cứu AI{% endblock %}
+{% block nav_hist %}active{% endblock %}
+{% block content %}
+<section class="search-hero">
+  <h1>Lịch sử tra cứu AI <span class="muted small">{{ total }} câu trả lời đã lưu</span></h1>
+  <form id="h-form" onsubmit="return false" class="h-form">
+    <div class="searchbox"><input id="h-q" type="search" value="{{ q }}" placeholder="Tìm lại trong câu hỏi, câu trả lời, tên thuốc… (gõ không dấu được)"></div>
+    <div class="filters">
+      <label class="toggle"><input type="checkbox" id="h-star"> Chỉ mục đã đánh dấu ★</label>
+      <span class="spacer"></span>
+      <a class="btn ghost" href="/api/ai/export?format=csv">Xuất CSV</a>
+      <a class="btn ghost" href="/api/ai/export?format=json">Xuất JSON</a>
+      <a class="btn" href="/hoi-ai">+ Câu hỏi mới</a>
+    </div>
+  </form>
+</section>
+<section id="h-status" class="status"></section>
+<section id="h-list" class="results"></section>
+<div id="h-pager" class="pager"></div>
+{% endblock %}
+{% block scripts %}<script>initAIHistory();</script>{% endblock %}

@@ -4,6 +4,7 @@ jinja2>=3.1
 pymupdf>=1.24
 rapidfuzz>=3.6
 requests>=2.31
+anthropic>=2.18   # tra cứu AI (Claude API)
 # OCR cho PDF dạng scan (tuỳ chọn, cần cài thêm Tesseract + gói ngôn ngữ "vie"):
 # pytesseract>=0.3.10
 # pillow>=10

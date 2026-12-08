@@ -40,6 +40,7 @@ def settings(env, monkeypatch_session=None):
     return Settings(
         data_dir=env, pdf_dir=env / "pdfs", db_path=env / "thuoc.db", drive_folder_id="x",
         google_api_key="", ocr_enabled=False, ocr_lang="vie", app_username="", app_password="",
+        ai_db_path=env / "ai_history.db",
     )
 
 

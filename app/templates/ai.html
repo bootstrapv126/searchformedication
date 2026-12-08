@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Hỏi AI{% endblock %}
+{% block nav_ai %}active{% endblock %}
+{% block content %}
+<section class="ai-ask">
+  <h1>Hỏi AI <span class="muted small">tra cứu trực tiếp trên nguồn y khoa uy tín</span></h1>
+  <form id="ai-form" autocomplete="off">
+    <textarea id="ai-q" rows="3" maxlength="4000" placeholder="VD: Chỉnh liều vancomycin ở bệnh nhân CrCl 25 mL/phút? · Amoxicilin có dùng được khi cho con bú? · So sánh apixaban và rivaroxaban ở người suy thận">{{ q }}</textarea>
+    <div class="ai-opts">
+      <div class="ai-drugs">
+        <span class="muted small">Thuốc liên quan (lấy tờ HDSD làm ngữ cảnh):</span>
+        <div id="ai-tags" class="tags">{% for p in picked %}<span class="tag" data-id="{{ p.id }}">{{ p.title }} <a href="#" data-del="{{ p.id }}">×</a></span>{% endfor %}</div>
+        <div class="searchbox small-box">
+          <input id="ai-drug" type="search" placeholder="Thêm thuốc từ kho HDSD…">
+          <ul id="ai-suggest" class="suggest" hidden></ul>
+        </div>
+      </div>
+      <label class="toggle"><input type="checkbox" id="ai-local" checked> Đối chiếu tờ HDSD nội bộ</label>
+      <label class="toggle" id="ai-pt-wrap" hidden><input type="checkbox" id="ai-pt"> Kèm hồ sơ bệnh nhân: <span id="ai-pt-sum" class="muted"></span></label>
+    </div>
+    <div class="ai-actions">
+      <button class="btn" id="ai-go" type="submit">Hỏi AI</button>
+      <button class="btn ghost" id="ai-stop" type="button" hidden>Dừng</button>
+      <span class="muted small">Ctrl+Enter để gửi · model {{ model }}</span>
+    </div>
+  </form>
+  <div id="ai-similar" class="ai-similar" hidden></div>
+</section>
+
+<section id="ai-out" class="ai-out" hidden>
+  <ol id="ai-steps" class="ai-steps"></ol>
+  <article id="ai-answer" class="ai-answer md"></article>
+  <div id="ai-sources"></div>
+  <div id="ai-meta" class="ai-meta muted small"></div>
+</section>
+
+<details class="ai-domains">
+  <summary>Nguồn được phép tra cứu ({{ groups|map(attribute=1)|map('length')|sum }} tên miền)</summary>
+  {% for label, ds in groups %}<p><b>{{ label }}:</b> {{ ds|join(", ") }}</p>{% endfor %}
+  <p class="muted small">AI chỉ nhận kết quả tìm kiếm và chỉ đọc trang thuộc các tên miền trên (kể cả tên miền con, VD: pubmed.ncbi.nlm.nih.gov, dailymed.nlm.nih.gov, bnf.nice.org.uk).
+    Hồ sơ bệnh nhân chỉ gồm chỉ số lâm sàng, không có thông tin định danh. Mỗi câu trả lời được lưu tự động vào <a href="/lich-su-ai">Lịch sử AI</a>.</p>
+</details>
+{% endblock %}
+{% block scripts %}<script>initAI();</script>{% endblock %}

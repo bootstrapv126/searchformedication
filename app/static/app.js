@@ -99,6 +99,7 @@ function initSearch() {
     if (corr.length) st.push(`· đã tự sửa: ${corr.map(([a, b]) => `<s>${esc(a)}</s> → <b>${esc(b)}</b>`).join(", ")}`);
     if (d.mode === "any") st.push(`· <span class="muted">không có thuốc chứa đủ mọi từ, hiển thị kết quả gần đúng</span>`);
     $("#status").innerHTML = st.join(" ");
+    showAIBox(d.mode === "browse" ? "" : q.value);
 
     const qq = encodeURIComponent(q.value);
     $("#results").innerHTML = d.results.map((r) => `
@@ -414,3 +415,300 @@ function initDoseCard() {
   bindPatientForm(form, (p, persist) => { if (!persist) savePatient(p); run(p); });
   run(loadPatient());
 }
+
+/* ================================================================ Tra cứu AI */
+function mdInline(s, srcIds) {
+  // s đã được esc(); chỉ thêm thẻ an toàn
+  s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, t, u) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`);
+  s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\w)/g, "$1<em>$2</em>");
+  s = s.replace(/(^|\W)_([^_\s][^_]*)_(?!\w)/g, "$1<em>$2</em>");
+  s = s.replace(/((?:\[\d+\])+)/g, (m) => {
+    const nums = [...m.matchAll(/\d+/g)].map((x) => x[0]);
+    return `<sup class="cite">${nums.map((k) => srcIds && srcIds.has(+k) ? `<a href="#src-${k}" data-src="${k}">${k}</a>` : k).join(",")}</sup>`;
+  });
+  return s;
+}
+
+function renderMarkdown(md, sources) {
+  const srcIds = new Set((sources || []).filter((x) => x.n).map((x) => x.n));
+  const lines = esc(md || "").split("\n");
+  const out = [];
+  let i = 0;
+  const isTableSep = (l) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l);
+  const cells = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => mdInline(c.trim(), srcIds));
+  while (i < lines.length) {
+    const l = lines[i];
+    if (/^\s*```/.test(l)) {
+      const buf = []; i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) buf.push(lines[i++]);
+      i++; out.push(`<pre><code>${buf.join("\n")}</code></pre>`); continue;
+    }
+    let m;
+    if ((m = l.match(/^(#{1,6})\s+(.*)$/))) {
+      const lv = Math.min(6, m[1].length + 1);
+      out.push(`<h${lv}>${mdInline(m[2], srcIds)}</h${lv}>`); i++; continue;
+    }
+    if (/^\s*(-{3,}|\*{3,})\s*$/.test(l)) { out.push("<hr>"); i++; continue; }
+    if (l.includes("|") && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+      const head = cells(l); i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].includes("|") && lines[i].trim()) rows.push(cells(lines[i++]));
+      out.push(`<div class="tbl"><table><thead><tr>${head.map((c) => `<th>${c}</th>`).join("")}</tr></thead><tbody>` +
+        rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("") + "</tbody></table></div>");
+      continue;
+    }
+    if (/^\s*&gt;\s?/.test(l)) {
+      const buf = [];
+      while (i < lines.length && /^\s*&gt;\s?/.test(lines[i])) buf.push(lines[i++].replace(/^\s*&gt;\s?/, ""));
+      out.push(`<blockquote>${mdInline(buf.join(" "), srcIds)}</blockquote>`); continue;
+    }
+    if (/^\s*([-*•+]|\d+[.)])\s+/.test(l)) {
+      // danh sách (hỗ trợ 1 cấp lồng theo thụt lề)
+      const stack = [];
+      const open = (ordered, indent) => { stack.push({ ordered, indent }); out.push(ordered ? "<ol>" : "<ul>"); };
+      const close = () => { const t = stack.pop(); out.push(t.ordered ? "</ol>" : "</ul>"); };
+      while (i < lines.length && (m = lines[i].match(/^(\s*)([-*•+]|\d+[.)])\s+(.*)$/))) {
+        const indent = m[1].length, ordered = /\d/.test(m[2]);
+        while (stack.length && indent < stack[stack.length - 1].indent) close();
+        if (!stack.length || indent > stack[stack.length - 1].indent) open(ordered, indent);
+        let text = m[3]; i++;
+        while (i < lines.length && lines[i].trim() && !/^\s*([-*•+]|\d+[.)])\s+/.test(lines[i]) && !/^#{1,6}\s/.test(lines[i]) && /^\s+/.test(lines[i])) text += " " + lines[i++].trim();
+        out.push(`<li>${mdInline(text, srcIds)}</li>`);
+      }
+      while (stack.length) close();
+      continue;
+    }
+    if (!l.trim()) { i++; continue; }
+    const buf = [l];
+    i++;
+    while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|\s*([-*•+]|\d+[.)])\s+|\s*```|\s*&gt;)/.test(lines[i]) &&
+      !(lines[i].includes("|") && i + 1 < lines.length && isTableSep(lines[i + 1]))) buf.push(lines[i++]);
+    out.push(`<p>${mdInline(buf.join("<br>"), srcIds)}</p>`);
+  }
+  return out.join("\n");
+}
+
+function fmtTime(iso) {
+  if (!iso) return "";
+  const d = new Date(iso.endsWith("Z") ? iso : iso + "Z");
+  return isNaN(d) ? iso : d.toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" });
+}
+
+function sourcesHtml(sources) {
+  const cited = (sources || []).filter((s) => s.cited);
+  const other = (sources || []).filter((s) => !s.cited);
+  if (!cited.length && !other.length) return "";
+  const item = (s) => `<li id="${s.n ? `src-${s.n}` : ""}">
+      ${s.n ? `<span class="src-n">${s.n}</span>` : ""}
+      <div><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a>
+      <span class="muted small">${esc(s.domain)}${s.page_age ? ` · ${esc(s.page_age)}` : ""}</span>
+      ${(s.quotes || []).map((q) => `<blockquote class="quote">“${esc(q)}”</blockquote>`).join("")}</div></li>`;
+  return `<section class="sources"><h3>Nguồn trích dẫn (${cited.length})</h3>
+    ${cited.length ? `<ol class="src-list">${cited.map(item).join("")}</ol>` : `<p class="muted small">Không có trích dẫn trực tiếp.</p>`}
+    ${other.length ? `<details><summary class="muted small">Kết quả khác đã xem (${other.length})</summary><ul class="src-list">${other.map(item).join("")}</ul></details>` : ""}
+  </section>`;
+}
+
+function usageText(rec) {
+  const u = rec.usage || {}, parts = [];
+  if (rec.model) parts.push(rec.model);
+  if (u.web_search_requests) parts.push(`${u.web_search_requests} lần tìm web`);
+  if (u.web_fetch_requests) parts.push(`${u.web_fetch_requests} trang đã đọc`);
+  if (u.input_tokens != null) parts.push(`${(u.input_tokens + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0)).toLocaleString("vi-VN")} token vào · ${(u.output_tokens || 0).toLocaleString("vi-VN")} token ra`);
+  if (rec.duration_ms) parts.push(`${(rec.duration_ms / 1000).toFixed(1)} giây`);
+  return parts.join(" · ");
+}
+
+function savedCards(items) {
+  return items.map((it) => `<a class="ai-mini" href="/lich-su-ai/${it.id}">
+      <b>${it.starred ? "★ " : ""}${esc(it.question)}</b>
+      <span class="muted small">${fmtTime(it.created_at)} · ${it.source_count} nguồn${it.drug_titles ? ` · ${esc(it.drug_titles)}` : ""}</span>
+      <span class="ex">${esc(it.excerpt)}</span></a>`).join("");
+}
+
+async function readSSE(resp, onEvent) {
+  const reader = resp.body.getReader(), dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let k;
+    while ((k = buf.indexOf("\n\n")) >= 0) {
+      const chunk = buf.slice(0, k); buf = buf.slice(k + 2);
+      const data = chunk.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("");
+      if (data) { try { onEvent(JSON.parse(data)); } catch (e) { console.warn(e); } }
+    }
+  }
+}
+
+function initAI() {
+  const form = $("#ai-form"), qEl = $("#ai-q"), tags = $("#ai-tags");
+  const picked = new Map($$("#ai-tags .tag").map((t) => [+t.dataset.id, t.textContent.replace("×", "").trim()]));
+  const renderTags = () => {
+    tags.innerHTML = [...picked].map(([id, title]) => `<span class="tag" data-id="${id}">${esc(title)} <a href="#" data-del="${id}">×</a></span>`).join("");
+  };
+  tags.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-del]"); if (!a) return;
+    e.preventDefault(); picked.delete(+a.dataset.del); renderTags();
+  });
+  const drugIn = $("#ai-drug");
+  attachSuggest(drugIn, $("#ai-suggest"), (it) => {
+    if (picked.size < 5) picked.set(it.id, it.title);
+    drugIn.value = ""; renderTags();
+  });
+
+  const pt = loadPatient();
+  if (!patientIsEmpty(pt)) {
+    $("#ai-pt-wrap").hidden = false;
+    $("#ai-pt-sum").textContent = patientSummary(pt);
+  }
+
+  // Câu hỏi tương tự đã lưu
+  const sim = $("#ai-similar");
+  const findSimilar = debounce(async () => {
+    const q = qEl.value.trim();
+    if (q.length < 6) { sim.hidden = true; return; }
+    try {
+      const d = await getJSON(`/api/ai/history?limit=3&q=${encodeURIComponent(q)}`);
+      if (d.mode === "all" && d.items.length) {
+        sim.innerHTML = `<h3>Đã có câu trả lời tương tự trong lịch sử</h3>${savedCards(d.items)}`;
+        sim.hidden = false;
+      } else sim.hidden = true;
+    } catch { sim.hidden = true; }
+  }, 400);
+  qEl.addEventListener("input", findSimilar);
+  if (qEl.value) findSimilar();
+
+  let ctrl = null;
+  qEl.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit(); } });
+  $("#ai-stop").addEventListener("click", () => ctrl && ctrl.abort());
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const question = qEl.value.trim();
+    if (question.length < 3 || ctrl) return;
+    const body = { question, drug_ids: [...picked.keys()], use_local: $("#ai-local").checked };
+    if (!$("#ai-pt-wrap").hidden && $("#ai-pt").checked) body.patient = loadPatient();
+
+    const out = $("#ai-out"), steps = $("#ai-steps"), ans = $("#ai-answer");
+    out.hidden = false; sim.hidden = true;
+    steps.innerHTML = ""; ans.innerHTML = `<p class="muted">Đang chờ AI…</p>`; $("#ai-sources").innerHTML = ""; $("#ai-meta").innerHTML = "";
+    const step = (html, cls = "") => { steps.insertAdjacentHTML("beforeend", `<li class="${cls}">${html}</li>`); };
+    let text = "", raf = 0, lastStatus = null;
+    const paint = () => { raf = 0; ans.innerHTML = renderMarkdown(text) + `<span class="caret"></span>`; };
+
+    ctrl = new AbortController();
+    $("#ai-go").disabled = true; $("#ai-stop").hidden = false;
+    try {
+      const resp = await fetch("/api/ai/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: ctrl.signal });
+      if (!resp.ok) {
+        let msg = resp.statusText;
+        try { const j = await resp.json(); msg = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail); } catch {}
+        throw new Error(msg);
+      }
+      await readSSE(resp, (ev) => {
+        if (ev.type === "status") {
+          if (lastStatus && lastStatus.textContent === ev.text) return;
+          step(esc(ev.text), "stp"); lastStatus = steps.lastElementChild;
+        } else if (ev.type === "local") step(`📘 Tờ HDSD nội bộ: ${ev.refs.map((r) => `<a href="/thuoc/${r.id}">${esc(r.title)}</a>`).join(", ")}`);
+        else if (ev.type === "search") step(`🔎 Tìm: <b>${esc(ev.query)}</b>`);
+        else if (ev.type === "results") step(`↳ ${ev.count} kết quả: ${ev.items.map((x) => esc(x.domain)).filter((v, i, a) => a.indexOf(v) === i).join(", ")}`, "sub");
+        else if (ev.type === "fetch") step(`📄 Đọc: <a href="${esc(ev.url)}" target="_blank" rel="noopener">${esc(ev.domain)}</a>`);
+        else if (ev.type === "text") { text += ev.text; if (!raf) raf = requestAnimationFrame(paint); }
+        else if (ev.type === "error") { ans.innerHTML = `<p class="warn">${esc(ev.message)}</p>`; }
+        else if (ev.type === "done") {
+          if (raf) cancelAnimationFrame(raf);
+          const r = ev.record;
+          ans.innerHTML = renderMarkdown(r.answer, r.sources) + (r.error ? `<p class="warn">${esc(r.error)}</p>` : "");
+          $("#ai-sources").innerHTML = sourcesHtml(r.sources);
+          $("#ai-meta").innerHTML = `${esc(usageText(r))} · <a href="/lich-su-ai/${r.id}">Đã lưu vào lịch sử #${r.id}</a>`;
+          step("✓ Hoàn tất và đã lưu", "ok");
+        }
+      });
+    } catch (err) {
+      if (err.name === "AbortError") step("Đã dừng (câu trả lời dở dang không được lưu)", "st");
+      else ans.innerHTML = `<p class="warn">Lỗi: ${esc(err.message)}</p>`;
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      if (text && err.name === "AbortError") ans.innerHTML = renderMarkdown(text);
+    } finally {
+      ctrl = null; $("#ai-go").disabled = false; $("#ai-stop").hidden = true;
+    }
+  });
+}
+
+function initAIHistory() {
+  const q = $("#h-q"), star = $("#h-star");
+  const state = { offset: 0, limit: 20 };
+  let seq = 0;
+  async function run() {
+    const my = ++seq;
+    const p = new URLSearchParams({ limit: state.limit, offset: state.offset });
+    if (q.value.trim()) p.set("q", q.value.trim());
+    if (star.checked) p.set("starred", "true");
+    history.replaceState(null, "", q.value.trim() ? `/lich-su-ai?q=${encodeURIComponent(q.value.trim())}` : "/lich-su-ai");
+    const d = await getJSON(`/api/ai/history?${p}`);
+    if (my !== seq) return;
+    $("#h-status").innerHTML = q.value.trim()
+      ? `<b>${d.total}</b> câu trả lời phù hợp${d.mode === "any" ? ` <span class="muted">(gần đúng)</span>` : ""}`
+      : `<b>${d.total}</b> câu trả lời đã lưu`;
+    $("#h-list").innerHTML = d.items.length ? savedCards(d.items)
+      : `<p class="empty">${q.value.trim() ? "Không tìm thấy trong lịch sử." : "Chưa có câu hỏi nào."} <a href="/hoi-ai${q.value.trim() ? `?q=${encodeURIComponent(q.value.trim())}` : ""}">Hỏi AI ngay</a></p>`;
+    const pages = Math.ceil(d.total / d.limit), cur = Math.floor(d.offset / d.limit);
+    $("#h-pager").innerHTML = pages > 1 ? `<button ${cur === 0 ? "disabled" : ""} data-off="${(cur - 1) * d.limit}">‹ Trước</button>
+      <span>Trang ${cur + 1}/${pages}</span><button ${cur >= pages - 1 ? "disabled" : ""} data-off="${(cur + 1) * d.limit}">Sau ›</button>` : "";
+  }
+  q.addEventListener("input", debounce(() => { state.offset = 0; run(); }, 200));
+  star.addEventListener("change", () => { state.offset = 0; run(); });
+  $("#h-pager").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-off]"); if (!b) return;
+    state.offset = +b.dataset.off; run();
+  });
+  run();
+}
+
+function initAIRecord() {
+  const rec = JSON.parse($("#rec-data").textContent);
+  $("#r-answer").innerHTML = renderMarkdown(rec.answer, rec.sources);
+  $("#r-sources").innerHTML = sourcesHtml(rec.sources) + `<p class="muted small">${esc(usageText(rec))}</p>`;
+  $$("[data-utc]").forEach((el) => { el.textContent = fmtTime(el.dataset.utc); });
+  const patch = (body) => getJSON(`/api/ai/history/${rec.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  $("#r-star").addEventListener("click", async () => {
+    const r = await patch({ starred: !rec.starred }); rec.starred = r.starred;
+    $("#r-star").textContent = rec.starred ? "★ Bỏ đánh dấu" : "☆ Đánh dấu";
+  });
+  $("#r-save-note").addEventListener("click", async () => {
+    await patch({ note: $("#r-note").value }); $("#r-note-st").textContent = "Đã lưu";
+  });
+  $("#r-copy").addEventListener("click", async () => {
+    const srcs = (rec.sources || []).filter((s) => s.cited).map((s) => `[${s.n}] ${s.title} — ${s.url}`).join("\n");
+    await navigator.clipboard.writeText(`${rec.question}\n\n${rec.answer}\n\nNguồn:\n${srcs}`);
+    $("#r-copy").textContent = "Đã sao chép";
+  });
+  $("#r-del").addEventListener("click", async () => {
+    if (!confirm("Xoá câu trả lời này khỏi lịch sử?")) return;
+    await getJSON(`/api/ai/history/${rec.id}`, { method: "DELETE" });
+    location.href = "/lich-su-ai";
+  });
+}
+
+async function initSavedAI() {
+  const box = $("#ai-saved"); if (!box) return;
+  try {
+    const d = await getJSON(`/api/ai/history?limit=5&drug=${encodeURIComponent(box.dataset.drugTitle)}`);
+    if (d.mode === "all" && d.items.length) { $(".ai-saved-list", box).innerHTML = savedCards(d.items); box.hidden = false; }
+  } catch { /* lịch sử AI không bắt buộc */ }
+}
+
+const showAIBox = debounce(async (q) => {
+  const box = $("#ai-box"); if (!box) return;
+  q = (q || "").trim();
+  if (q.length < 3) { box.hidden = true; return; }
+  let items = [];
+  try { const d = await getJSON(`/api/ai/history?limit=3&q=${encodeURIComponent(q)}`); if (d.mode === "all") items = d.items; } catch {}
+  box.innerHTML = `<div class="ai-box-head"><span>🤖 ${items.length ? "Câu trả lời AI đã lưu" : "Chưa tìm thấy điều bạn cần trong tờ HDSD?"}</span>
+    <a class="btn" href="/hoi-ai?q=${encodeURIComponent(q)}">Hỏi AI: “${esc(q.length > 60 ? q.slice(0, 60) + "…" : q)}”</a></div>${savedCards(items)}`;
+  box.hidden = false;
+}, 350);

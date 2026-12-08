@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -30,6 +30,13 @@ def _bool(name: str, default: bool) -> bool:
     return v.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
 @dataclass
 class Settings:
     data_dir: Path
@@ -41,6 +48,12 @@ class Settings:
     ocr_lang: str
     app_username: str
     app_password: str
+    ai_db_path: Path = Path()
+    ai_model: str = "claude-opus-5-5"
+    ai_effort: str = "high"
+    ai_max_searches: int = 6
+    ai_max_fetches: int = 4
+    ai_domains: list[str] = field(default_factory=list)
 
     @property
     def manifest_path(self) -> Path:
@@ -59,4 +72,10 @@ def get_settings() -> Settings:
         ocr_lang=os.environ.get("OCR_LANG", "vie+eng"),
         app_username=os.environ.get("APP_USERNAME", ""),
         app_password=os.environ.get("APP_PASSWORD", ""),
+        ai_db_path=Path(os.environ.get("AI_DB_PATH", data_dir / "ai_history.db")).resolve(),
+        ai_model=os.environ.get("AI_MODEL", "claude-opus-5-5"),
+        ai_effort=os.environ.get("AI_EFFORT", "high"),
+        ai_max_searches=_int("AI_MAX_SEARCHES", 6),
+        ai_max_fetches=_int("AI_MAX_FETCHES", 4),
+        ai_domains=[d.strip() for d in os.environ.get("AI_ALLOWED_DOMAINS", "").split(",") if d.strip()],
     )

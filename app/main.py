@@ -7,7 +7,7 @@ import secrets
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
@@ -15,12 +15,16 @@ from pydantic import BaseModel, Field
 from .dosing import Patient, derive, derived_dict, personalize
 
 from . import __version__
+from .ai_history import AIHistory
+from .ai_lookup import STATUS_LABELS, AILookup, AskRequest, domain_groups, patient_summary, sse
 from .config import get_settings
 from .search import SearchEngine, highlight_html
 from .sections import SECTION_LABELS, SECTION_ORDER
 
 settings = get_settings()
 engine = SearchEngine(settings.db_path)
+ai_history = AIHistory(settings.ai_db_path)
+ai = AILookup(settings, ai_history, engine)
 HERE = Path(__file__).parent
 
 app = FastAPI(title="Tra cứu thuốc chuyên sâu", version=__version__)
@@ -93,6 +97,30 @@ def compare_page(request: Request, ids: str = ""):
 @app.get("/tinh-lieu", response_class=HTMLResponse)
 def dose_page(request: Request):
     return templates.TemplateResponse(request, "dose.html", _ctx(request))
+
+
+@app.get("/hoi-ai", response_class=HTMLResponse)
+def ai_page(request: Request, q: str = "", drugs: str = ""):
+    picked = []
+    for x in drugs.split(","):
+        if x.strip().isdigit() and (d := engine.drug(int(x))):
+            picked.append({"id": d["id"], "title": d["title"]})
+    return templates.TemplateResponse(request, "ai.html", _ctx(
+        request, q=q, picked=picked[:5], groups=domain_groups(ai.domains), model=settings.ai_model))
+
+
+@app.get("/lich-su-ai", response_class=HTMLResponse)
+def ai_history_page(request: Request, q: str = ""):
+    return templates.TemplateResponse(request, "ai_history.html", _ctx(request, q=q, total=ai_history.count()))
+
+
+@app.get("/lich-su-ai/{qid}", response_class=HTMLResponse)
+def ai_record_page(request: Request, qid: int):
+    rec = ai_history.get(qid)
+    if not rec:
+        raise HTTPException(404, "Không tìm thấy bản ghi")
+    return templates.TemplateResponse(request, "ai_record.html", _ctx(
+        request, rec=rec, status_label=STATUS_LABELS.get(rec["status"], rec["status"])))
 
 
 @app.get("/pdf/{drug_id}")
@@ -180,6 +208,87 @@ def api_dose(body: DoseRequest):
         if drug:
             results.append(personalize(drug, p, d))
     return {"derived": derived_dict(d), "results": results}
+
+
+# ---------------------------------------------------------------------------
+# Tra cứu AI + lịch sử
+# ---------------------------------------------------------------------------
+
+class AskIn(BaseModel):
+    question: str = Field(..., min_length=3, max_length=4000)
+    drug_ids: list[int] = Field(default_factory=list, max_length=5)
+    patient: PatientIn | None = None
+    use_local: bool = True
+
+
+@app.post("/api/ai/ask")
+def api_ai_ask(body: AskIn):
+    """Hỏi AI, trả về luồng Server-Sent Events; kết quả cuối được lưu vào lịch sử."""
+    summary, snapshot = "", None
+    if body.patient is not None:
+        raw = body.patient.model_dump()
+        dd = derived_dict(derive(Patient(**raw)))
+        summary = patient_summary(dd, raw)
+        if summary:
+            snapshot = {"summary": summary, "input": {k: v for k, v in raw.items() if v not in (None, False, "")}}
+    req = AskRequest(question=body.question, drug_ids=body.drug_ids, patient_summary=summary,
+                     patient_snapshot=snapshot, use_local=body.use_local)
+
+    def gen():
+        for ev in ai.ask(req):
+            yield sse(ev)
+
+    return StreamingResponse(gen(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.get("/api/ai/config")
+def api_ai_config():
+    return {"model": settings.ai_model, "effort": settings.ai_effort, "domains": ai.domains,
+            "max_searches": settings.ai_max_searches, "max_fetches": settings.ai_max_fetches}
+
+
+@app.get("/api/ai/history")
+def api_ai_history(q: str = "", drug: str = "", starred: bool = False, status: str = "",
+                   limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0)):
+    return ai_history.list(q=q, drug=drug, starred=starred, status=status, limit=limit, offset=offset)
+
+
+@app.get("/api/ai/history/{qid}")
+def api_ai_record(qid: int):
+    rec = ai_history.get(qid)
+    if not rec:
+        raise HTTPException(404)
+    return rec
+
+
+class RecordPatch(BaseModel):
+    starred: bool | None = None
+    note: str | None = Field(None, max_length=4000)
+
+
+@app.patch("/api/ai/history/{qid}")
+def api_ai_record_patch(qid: int, body: RecordPatch):
+    rec = ai_history.update(qid, starred=body.starred, note=body.note)
+    if not rec:
+        raise HTTPException(404)
+    return rec
+
+
+@app.delete("/api/ai/history/{qid}")
+def api_ai_record_delete(qid: int):
+    if not ai_history.delete(qid):
+        raise HTTPException(404)
+    return {"ok": True}
+
+
+@app.get("/api/ai/export")
+def api_ai_export(format: str = Query("json", pattern="^(json|csv)$")):
+    if format == "csv":
+        return Response(ai_history.export_csv(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="lich_su_ai.csv"'})
+    return JSONResponse(ai_history.export_all(),
+                        headers={"Content-Disposition": 'attachment; filename="lich_su_ai.json"'})
 
 
 @app.get("/api/stats")

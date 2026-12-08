@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}{{ rec.question[:60] }}{% endblock %}
+{% block nav_hist %}active{% endblock %}
+{% block content %}
+<article class="ai-record" id="ai-record" data-id="{{ rec.id }}">
+  <a href="/lich-su-ai" class="back">← Lịch sử AI</a>
+  <header class="rec-head">
+    <h1>{{ rec.question }}</h1>
+    <div class="muted small">
+      <span data-utc="{{ rec.created_at }}">{{ rec.created_at }}</span> · {{ rec.model }}
+      · <span class="rst-{{ rec.status }}">{{ status_label }}</span>
+      {% if rec.duration_ms %} · {{ (rec.duration_ms / 1000)|round(1) }} giây{% endif %}
+    </div>
+    <div class="actions">
+      <button class="btn ghost" id="r-star">{{ "★ Bỏ đánh dấu" if rec.starred else "☆ Đánh dấu" }}</button>
+      <a class="btn ghost" href="/hoi-ai?q={{ rec.question|urlencode }}{% if rec.local_refs %}&drugs={{ rec.local_refs|map(attribute='id')|join(',') }}{% endif %}">Hỏi lại (cập nhật)</a>
+      <button class="btn ghost" id="r-copy">Sao chép</button>
+      <button class="btn ghost danger" id="r-del">Xoá</button>
+    </div>
+    {% if rec.error %}<p class="warn">{{ rec.error }}</p>{% endif %}
+  </header>
+  {% if rec.patient %}<details class="pt-snap"><summary>Hồ sơ bệnh nhân đã gửi kèm</summary><pre>{{ rec.patient.summary }}</pre></details>{% endif %}
+  <div id="r-answer" class="ai-answer md"></div>
+  <div id="r-sources"></div>
+  {% if rec.local_refs %}
+  <section class="sec">
+    <h2>Tờ HDSD nội bộ dùng làm ngữ cảnh</h2>
+    <ul>{% for r in rec.local_refs %}<li><a href="/thuoc/{{ r.id }}">{{ r.title }}</a> <span class="muted small">— {{ r.sections|join(", ") }}</span></li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+  {% if rec.searches %}
+  <details class="sec"><summary>Các bước tra cứu ({{ rec.searches|length }})</summary>
+    <ol class="ai-steps static">{% for s in rec.searches %}<li>{% if s.kind == "search" %}🔎 {{ s.query }}{% else %}📄 <a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.url }}</a>{% endif %}</li>{% endfor %}</ol>
+  </details>
+  {% endif %}
+  <section class="sec">
+    <h2>Ghi chú của bạn</h2>
+    <textarea id="r-note" rows="3" placeholder="Ghi chú lâm sàng, đánh giá độ tin cậy… (được tìm kiếm cùng lịch sử)">{{ rec.note }}</textarea>
+    <button class="btn" id="r-save-note">Lưu ghi chú</button> <span id="r-note-st" class="muted small"></span>
+  </section>
+</article>
+<script type="application/json" id="rec-data">{{ rec|tojson }}</script>
+{% endblock %}
+{% block scripts %}<script>initAIRecord();</script>{% endblock %}

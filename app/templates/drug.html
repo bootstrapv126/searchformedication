@@ -30,6 +30,7 @@
         {% if d.drive_url %}<a class="btn ghost" href="{{ d.drive_url }}" target="_blank" rel="noopener">Bản gốc trên Google Drive</a>{% endif %}
         <a class="btn ghost" href="/tuong-tac?add={{ d.id }}">Kiểm tra tương tác</a>
         <a class="btn ghost" href="/so-sanh?ids={{ d.id }}">So sánh</a>
+        <a class="btn ghost" href="/hoi-ai?drugs={{ d.id }}">Hỏi AI về thuốc này</a>
       </div>
       {% if d.char_count < 50 %}<p class="warn">Không trích được chữ từ PDF này (có thể là bản scan). Hãy cài OCR rồi lập chỉ mục lại, hoặc xem PDF gốc.</p>{% endif %}
     </header>
@@ -48,6 +49,10 @@
       <div class="sec-body">{{ s.html|safe }}</div>
     </section>
     {% endfor %}
+    <section class="sec ai-saved" id="ai-saved" data-drug-title="{{ d.title }}" hidden>
+      <h2>Câu trả lời AI đã lưu về thuốc này</h2>
+      <div class="ai-saved-list"></div>
+    </section>
     {% if related %}
     <section class="sec related">
       <h2>Thuốc cùng hoạt chất / cùng ATC</h2>
@@ -57,4 +62,4 @@
   </article>
 </div>
 {% endblock %}
-{% block scripts %}<script>initDrugPage(); initDoseCard();</script>{% endblock %}
+{% block scripts %}<script>initDrugPage(); initDoseCard(); initSavedAI();</script>{% endblock %}
