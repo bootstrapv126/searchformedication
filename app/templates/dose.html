@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Tính liều theo bệnh nhân{% endblock %}
+{% block nav_dose %}active{% endblock %}
+{% block content %}
+<div class="dose-layout">
+  <section class="panel pt-panel">
+    <h1>Hồ sơ bệnh nhân</h1>
+    {% include "_patient_form.html" %}
+    <div id="pt-derived" class="derived"></div>
+  </section>
+  <section>
+    <h2 class="h2">Thuốc cần tính liều</h2>
+    <div class="searchbox">
+      <input id="dose-input" type="search" placeholder="Thêm thuốc trong kho…" autocomplete="off">
+      <ul id="dose-suggest" class="suggest" hidden></ul>
+    </div>
+    <div id="dose-items" class="tags"></div>
+    <div id="dose-results"></div>
+  </section>
+</div>
+<p class="warn small">Liều được tính tự động từ câu chữ trong tờ HDSD của nhà sản xuất và các công thức chuẩn
+(Cockcroft-Gault, CKD-EPI 2021, Schwartz, Mosteller, Devine, Child-Pugh). Kết quả là <b>gợi ý tham khảo</b> —
+người kê đơn/dược sĩ phải đối chiếu nguyên văn và đánh giá lâm sàng trước khi sử dụng.</p>
+{% endblock %}
+{% block scripts %}<script>initDosePage();</script>{% endblock %}

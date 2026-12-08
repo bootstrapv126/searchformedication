@@ -15,6 +15,7 @@ dạng PDF lưu trên [thư mục Google Drive](https://drive.google.com/drive/f
 | **Sửa lỗi & biến thể tên thuốc** | `amoxicillin` ↔ `amoxicilin`, `cephalexin` ↔ `cefalexin`, gõ sai `amoxcilin` → tự sửa. Từ đồng nghĩa (`cao huyết áp` = `tăng huyết áp`, `paracetamol` = `acetaminophen`…). |
 | **Kiểm tra tương tác** | Chọn 2–10 thuốc (hoặc gõ hoạt chất bất kỳ: warfarin, rượu…) → quét mục Tương tác/Chống chỉ định/Thận trọng của từng tờ, trích câu liên quan, gợi ý mức độ, cảnh báo **trùng hoạt chất**. |
 | **Trang chi tiết thuốc** | Mục lục, tô sáng từ khoá, tìm trong trang, mở PDF gốc, link về Google Drive, **thuốc cùng hoạt chất / cùng mã ATC**. |
+| **Tính liều theo bệnh nhân** | Nhập tuổi, giới, cân nặng, chiều cao, creatinin (hoặc ClCr/eGFR), chức năng gan (Child-Pugh), có thai/cho con bú → xem mục bên dưới. |
 | **So sánh** | Đặt 2–4 tờ HDSD cạnh nhau theo từng mục. |
 | **OCR** | Tờ HDSD dạng ảnh scan được OCR tiếng Việt (Tesseract) khi lập chỉ mục. |
 | **Bảo mật** | Tuỳ chọn yêu cầu đăng nhập (`APP_USERNAME`/`APP_PASSWORD`). |
@@ -59,6 +60,36 @@ docker run -v $PWD/data:/data -e GOOGLE_API_KEY=... tra-cuu-thuoc python -m app.
 docker run -d -p 8000:8000 -v $PWD/data:/data tra-cuu-thuoc
 ```
 
+## Tính liều theo bệnh nhân (`/tinh-lieu` và thẻ "Liều cho bệnh nhân" trên mỗi trang thuốc)
+
+Hồ sơ bệnh nhân lưu trong trình duyệt (localStorage, không gửi lên máy chủ để lưu trữ) và dùng chung cho mọi trang.
+
+**1. Chỉ số tính bằng công thức chuẩn**
+
+| Chỉ số | Công thức |
+|---|---|
+| Độ thanh thải creatinin | Cockcroft-Gault (người lớn; tự dùng cân nặng hiệu chỉnh AdjBW khi cân nặng > 120% IBW) |
+| eGFR | CKD-EPI 2021 (không hệ số chủng tộc); trẻ < 18 tuổi: Schwartz cạnh giường (cần chiều cao) |
+| Mức suy thận | ≥ 90 bình thường · 60–89 nhẹ · 30–59 trung bình · 15–29 nặng · < 15 giai đoạn cuối |
+| BSA / IBW | Mosteller / Devine |
+| Child-Pugh | Chọn trực tiếp A/B/C hoặc tính từ bilirubin, albumin, INR, cổ trướng, bệnh não gan |
+
+Creatinin nhập theo µmol/L hoặc mg/dL; nếu nhập ClCr/eGFR trực tiếp thì giá trị đó được ưu tiên.
+
+**2. Đối chiếu với tờ HDSD**
+
+- Tách mục *Liều dùng* thành từng câu, nhận diện **điều kiện áp dụng**: tuổi ("trẻ 6–12 tuổi", "dưới 3 tháng tuổi",
+  "người cao tuổi"), cân nặng ("dưới 40 kg"), ClCr ("10–30 ml/phút", "< 10"), mức độ suy thận/suy gan, Child-Pugh,
+  có thai, cho con bú. Điều kiện ở dòng tiêu đề (VD "Trẻ em:", "Bệnh nhân suy thận") được áp cho các dòng con.
+- Mỗi hướng dẫn được gắn nhãn **Áp dụng / Hướng dẫn chung / Cần thêm dữ liệu / Không áp dụng**, kèm huy hiệu ✓ ✗ ? cho từng điều kiện.
+- Liều **mg/kg** hoặc **mg/m²** được nhân với cân nặng/BSA, chia theo "chia N lần", "x N lần/ngày", "mỗi/cách X giờ",
+  và **chặn bởi liều tối đa** ghi trong cùng đoạn ("tối đa 1,5 g/ngày", "tối đa 60 mg/kg/ngày").
+- Quét *Chống chỉ định*, *Thận trọng*, *Thai kỳ* để cảnh báo theo tình trạng bệnh nhân (đỏ = chống chỉ định).
+- Báo khi bệnh nhân suy thận/suy gan/trẻ em mà tờ HDSD **không có** hướng dẫn tương ứng.
+
+**Giới hạn:** hệ thống chỉ tính những gì tờ HDSD viết ra và hiểu được qua mẫu câu; tờ OCR kém chất lượng hoặc diễn đạt
+lạ có thể bị bỏ sót. Mọi kết quả hiển thị kèm nguyên văn để người dùng thẩm định — không thay thế đánh giá lâm sàng.
+
 ## API
 
 | Endpoint | Mô tả |
@@ -67,6 +98,7 @@ docker run -d -p 8000:8000 -v $PWD/data:/data tra-cuu-thuoc
 | `GET /api/suggest?q=` | Gợi ý tên thuốc/hoạt chất (chịu lỗi gõ) |
 | `GET /api/drugs/{id}` | Toàn bộ các mục của một tờ HDSD |
 | `POST /api/interactions` `{"items": ["id:12", "warfarin"]}` | Kiểm tra tương tác |
+| `POST /api/dose` `{"patient": {"age": 6, "sex": "M", "weight": 18, "scr": 40, "hepatic": "none"}, "drug_ids": [12]}` | Chỉ số bệnh nhân + liều/cảnh báo cá thể hoá |
 | `GET /api/stats` | Thống kê chỉ mục |
 
 Mã mục (`section`): `thanh_phan, chi_dinh, lieu_dung, chong_chi_dinh, than_trong, thai_ky, lai_xe, tuong_tac, tac_dung_phu, qua_lieu, duoc_luc, duoc_dong, bao_quan`.
@@ -81,9 +113,10 @@ app/
   drive_sync.py   đồng bộ Google Drive (API key hoặc thư mục công khai)
   indexer.py      lập chỉ mục tăng dần, đa tiến trình
   search.py       tìm kiếm, gợi ý, thuốc liên quan, so sánh, kiểm tra tương tác
+  dosing.py       chỉ số bệnh nhân (ClCr, eGFR, BSA, Child-Pugh) + đối chiếu & tính liều từ tờ HDSD
   main.py         FastAPI + giao diện (templates/, static/)
   cli.py          dòng lệnh
-tests/            31 test, dùng PDF giả lập (pytest)
+tests/            51 test, dùng PDF giả lập (pytest)
 ```
 
 Chạy test: `pip install -r requirements-dev.txt && pytest`

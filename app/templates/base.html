@@ -12,8 +12,10 @@
   <nav>
     <a href="/" class="{% block nav_search %}{% endblock %}">Tìm kiếm</a>
     <a href="/tuong-tac" class="{% block nav_inter %}{% endblock %}">Kiểm tra tương tác</a>
+    <a href="/tinh-lieu" class="{% block nav_dose %}{% endblock %}">Tính liều</a>
     <a href="/so-sanh" class="{% block nav_cmp %}{% endblock %}">So sánh</a>
   </nav>
+  <a id="pt-badge" class="pt-badge" href="/tinh-lieu" hidden title="Hồ sơ bệnh nhân đang dùng"></a>
   <span class="count">{{ drug_count }} tờ HDSD</span>
 </header>
 <main>{% block content %}{% endblock %}</main>

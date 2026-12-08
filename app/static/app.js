@@ -219,3 +219,198 @@ function initCompare(ids) {
     e.preventDefault(); go(ids.filter((x) => x !== +a.dataset.remove));
   }));
 }
+
+/* ------------------------------------------------------ Hồ sơ bệnh nhân */
+const PT_KEY = "patient_profile_v1";
+const NUM_FIELDS = ["age", "weight", "height", "scr", "gfr", "bilirubin", "albumin", "inr"];
+
+function loadPatient() {
+  try { return JSON.parse(localStorage.getItem(PT_KEY) || "null"); } catch { return null; }
+}
+function savePatient(p) {
+  if (p) localStorage.setItem(PT_KEY, JSON.stringify(p)); else localStorage.removeItem(PT_KEY);
+  updatePatientBadge();
+}
+function patientIsEmpty(p) {
+  return !p || (["age", "weight", "scr", "gfr"].every((k) => p[k] == null) && (!p.hepatic || p.hepatic === "unknown") && !p.sex);
+}
+function readForm(form) {
+  const p = {};
+  for (const el of form.elements) {
+    if (!el.name) continue;
+    if (el.type === "checkbox") p[el.name] = el.checked;
+    else if (NUM_FIELDS.includes(el.name)) p[el.name] = el.value === "" ? null : +String(el.value).replace(",", ".");
+    else p[el.name] = el.value || null;
+  }
+  p.age_unit = p.age_unit || "nam"; p.scr_unit = p.scr_unit || "umol"; p.bili_unit = p.bili_unit || "umol";
+  p.hepatic = p.hepatic || "unknown";
+  if (p.sex === "M") { p.pregnant = false; p.breastfeeding = false; }
+  return p;
+}
+function fillForm(form, p) {
+  if (!p) { form.reset(); return; }
+  for (const el of form.elements) {
+    if (!el.name || !(el.name in p)) continue;
+    if (el.type === "checkbox") el.checked = !!p[el.name];
+    else el.value = p[el.name] ?? "";
+  }
+  toggleFemale(form);
+}
+function toggleFemale(form) {
+  const box = $(".female-only", form);
+  if (box) box.hidden = form.elements.sex.value !== "F";
+}
+const n = (x, d = 1) => x == null ? "?" : (+x).toLocaleString("vi-VN", { maximumFractionDigits: d });
+
+function patientSummary(p) {
+  if (patientIsEmpty(p)) return "";
+  const s = [];
+  if (p.age != null) s.push(`${n(p.age)} ${p.age_unit === "thang" ? "tháng" : "tuổi"}`);
+  if (p.sex) s.push(p.sex === "M" ? "Nam" : "Nữ");
+  if (p.weight != null) s.push(`${n(p.weight)} kg`);
+  if (p.gfr != null) s.push(`ClCr ${n(p.gfr)}`);
+  else if (p.scr != null) s.push(`Cre ${n(p.scr)}`);
+  if (p.hepatic && !["unknown", "none"].includes(p.hepatic)) s.push(`Child-Pugh ${p.hepatic}`);
+  if (p.pregnant) s.push("có thai");
+  return s.join(" · ");
+}
+function updatePatientBadge() {
+  const b = $("#pt-badge"); if (!b) return;
+  const txt = patientSummary(loadPatient());
+  b.hidden = !txt; b.textContent = txt ? `BN: ${txt}` : "";
+}
+document.addEventListener("DOMContentLoaded", updatePatientBadge);
+updatePatientBadge();
+
+function renderDerived(el, d) {
+  if (!el) return;
+  const chips = [];
+  if (d.age_group) chips.push(`<span class="chip-i">${esc(d.age_group)} · ${n(d.age_years)} tuổi</span>`);
+  if (d.bmi != null) chips.push(`<span class="chip-i">BMI ${n(d.bmi)}</span>`);
+  if (d.bsa != null) chips.push(`<span class="chip-i">BSA ${n(d.bsa, 2)} m²</span>`);
+  if (d.ibw != null) chips.push(`<span class="chip-i">IBW ${n(d.ibw)} kg${d.adjbw ? ` · AdjBW ${n(d.adjbw)} kg` : ""}</span>`);
+  if (d.renal != null) {
+    const cls = d.renal < 30 ? "lv-high" : d.renal < 60 ? "lv-mid" : "";
+    chips.push(`<span class="chip-i ${cls}"><b>ClCr ${n(d.renal)} mL/phút</b> · ${esc(d.renal_label)} <small>(${esc(d.renal_source)})</small></span>`);
+  }
+  if (d.crcl_cg != null && d.renal_source !== "Cockcroft-Gault") chips.push(`<span class="chip-i">Cockcroft-Gault ${n(d.crcl_cg)} mL/phút</span>`);
+  if (d.egfr_ckdepi != null) chips.push(`<span class="chip-i">eGFR CKD-EPI 2021: ${n(d.egfr_ckdepi)} mL/phút/1,73m²</span>`);
+  if (d.egfr_schwartz != null) chips.push(`<span class="chip-i">eGFR Schwartz: ${n(d.egfr_schwartz)} mL/phút/1,73m²</span>`);
+  if (d.hepatic_label) chips.push(`<span class="chip-i ${d.child_pugh === "C" ? "lv-high" : d.child_pugh === "B" ? "lv-mid" : ""}">${esc(d.hepatic_label)}</span>`);
+  if (d.pregnant) chips.push(`<span class="chip-i lv-mid">Có thai</span>`);
+  if (d.breastfeeding) chips.push(`<span class="chip-i lv-mid">Cho con bú</span>`);
+  el.innerHTML = (chips.length ? `<div class="chips-i">${chips.join("")}</div>` : "") +
+    (d.notes || []).map((x) => `<p class="muted small">ⓘ ${esc(x)}</p>`).join("");
+}
+
+const STATUS_VI = { applies: ["Áp dụng", "st-ok"], general: ["Hướng dẫn chung", "st-gen"], maybe: ["Cần thêm dữ liệu", "st-unk"], no: ["Không áp dụng", "st-no"] };
+const ALERT_VI = { cao: "lv-high", trung_binh: "lv-mid", kiem_tra: "lv-info" };
+
+function badgeHtml(b) {
+  const icon = b.ok === true ? "✓" : b.ok === false ? "✗" : "?";
+  const cls = b.ok === true ? "b-ok" : b.ok === false ? "b-no" : "b-unk";
+  return `<span class="cbadge ${cls}" title="${b.inherited ? "Điều kiện từ tiêu đề đoạn" : ""}">${icon} ${esc(b.label)}</span>`;
+}
+function calcHtml(c) {
+  const rows = [];
+  if (c.formula) rows.push(`<div class="f">${esc(c.formula)}</div>`);
+  if (c.per_dose) rows.push(`<div><span>Mỗi lần</span><b>${esc(c.per_dose)}</b></div>`);
+  if (c.daily) rows.push(`<div><span>Mỗi ngày</span><b>${esc(c.daily)}</b></div>`);
+  if (c.amount) rows.push(`<div><span>Lượng</span><b>${esc(c.amount)}</b></div>`);
+  (c.lines || []).forEach((l) => rows.push(`<div class="muted">${esc(l)}</div>`));
+  (c.warnings || []).forEach((w) => rows.push(`<div class="w">⚠ ${esc(w)}</div>`));
+  return `<div class="calc"><div class="calc-h">Tính cho bệnh nhân: ${esc(c.expr)}</div>${rows.join("")}</div>`;
+}
+function segHtml(x) {
+  const [txt, cls] = STATUS_VI[x.status];
+  return `<div class="seg ${cls}">
+    <div class="seg-h"><span class="st ${cls}">${txt}</span>${x.badges.map(badgeHtml).join("")}</div>
+    <p>${x.label_html ? `<b>${x.label_html}:</b> ` : ""}${x.html}</p>
+    ${(x.calcs || []).map(calcHtml).join("")}
+  </div>`;
+}
+function renderDoseResult(r, withTitle) {
+  const shown = r.dosing.filter((x) => x.status !== "no");
+  const hidden = r.dosing.filter((x) => x.status === "no");
+  return `
+    ${withTitle ? `<div class="card-head"><a class="title" href="/thuoc/${r.drug_id}#dose-card">${esc(r.title)}</a></div>` : ""}
+    ${r.summary.map((s) => `<p class="sum ${ALERT_VI[s.level]}">${esc(s.text)}</p>`).join("")}
+    ${r.alerts.length ? `<h4>Cảnh báo theo tình trạng bệnh nhân</h4>` + r.alerts.map((a) => `
+      <div class="alert ${ALERT_VI[a.level]}"><span class="sec-label">${esc(a.section_label)}${a.status === "maybe" ? " · cần kiểm tra" : ""}</span>
+        ${a.badges.map(badgeHtml).join("")}<p>${a.label_html ? `<b>${a.label_html}:</b> ` : ""}${a.html}</p></div>`).join("") : ""}
+    <h4>Liều dùng theo tờ HDSD</h4>
+    ${shown.map(segHtml).join("") || `<p class="muted">Không có hướng dẫn liều phù hợp.</p>`}
+    ${hidden.length ? `<details class="nope"><summary>${hidden.length} hướng dẫn không áp dụng cho bệnh nhân này</summary>${hidden.map(segHtml).join("")}</details>` : ""}`;
+}
+
+async function fetchDose(patient, ids) {
+  return getJSON("/api/dose", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ patient, drug_ids: ids }) });
+}
+
+function bindPatientForm(form, onChange) {
+  fillForm(form, loadPatient());
+  const changed = debounce(() => { toggleFemale(form); onChange(readForm(form), false); }, 250);
+  form.addEventListener("input", changed);
+  form.addEventListener("change", changed);
+  $(".pt-save", form).addEventListener("click", () => { const p = readForm(form); savePatient(p); onChange(p, true); });
+  $(".pt-clear", form).addEventListener("click", () => { savePatient(null); fillForm(form, null); onChange(readForm(form), true); });
+  toggleFemale(form);
+}
+
+/* ----------------------------------------------------------- Trang tính liều */
+function initDosePage() {
+  const form = $(".pt-form");
+  const ids = JSON.parse(localStorage.getItem("dose_drugs_v1") || "[]"); // [{id,title}]
+  const addParam = new URLSearchParams(location.search).get("add");
+  const tags = $("#dose-items");
+  let current = null;
+
+  const drawTags = () => {
+    tags.innerHTML = ids.map((it, i) => `<span class="tag">${esc(it.title)} <a href="#" data-i="${i}" title="Bỏ">×</a></span>`).join("");
+    localStorage.setItem("dose_drugs_v1", JSON.stringify(ids));
+  };
+  let seq = 0;
+  async function run() {
+    const my = ++seq;
+    let d;
+    try { d = await fetchDose(current, ids.map((x) => x.id)); }
+    catch (e) { $("#dose-results").innerHTML = `<p class="warn">Lỗi: ${esc(e.message)}</p>`; return; }
+    if (my !== seq) return;
+    renderDerived($("#pt-derived"), d.derived);
+    $("#dose-results").innerHTML = d.results.map((r) => `<article class="card dose-res">${renderDoseResult(r, true)}</article>`).join("") ||
+      `<p class="empty">Thêm thuốc để xem liều phù hợp với bệnh nhân.</p>`;
+  }
+  bindPatientForm(form, (p, persist) => { current = p; if (!persist) savePatient(p); run(); });
+  current = readForm(form);  // sau khi đã điền hồ sơ đã lưu
+  attachSuggest($("#dose-input"), $("#dose-suggest"), (it) => {
+    if (!ids.some((x) => x.id === it.id)) { ids.push({ id: it.id, title: it.title }); drawTags(); run(); }
+    $("#dose-input").value = "";
+  });
+  tags.addEventListener("click", (e) => {
+    const a = e.target.closest("a[data-i]"); if (!a) return;
+    e.preventDefault(); ids.splice(+a.dataset.i, 1); drawTags(); run();
+  });
+  if (addParam) getJSON(`/api/drugs/${encodeURIComponent(addParam)}`).then((d) => {
+    if (!ids.some((x) => x.id === d.id)) ids.push({ id: d.id, title: d.title });
+    drawTags(); run();
+  }).catch(() => {});
+  drawTags(); run();
+}
+
+/* ------------------------------------------------ Thẻ liều trên trang thuốc */
+function initDoseCard() {
+  const card = $("#dose-card"); if (!card) return;
+  const id = +card.dataset.drug, body = $(".dose-body", card), form = $(".pt-form", card), det = $(".pt-inline", card);
+  async function run(p) {
+    if (patientIsEmpty(p)) {
+      body.innerHTML = `<p class="muted">Nhập tuổi, giới, cân nặng, chức năng thận/gan của bệnh nhân để xem liều phù hợp,
+        chỉnh liều suy thận/suy gan và chống chỉ định liên quan.</p>`;
+      det.open = true; $(".derived", card).innerHTML = ""; return;
+    }
+    const d = await fetchDose(p, [id]);
+    renderDerived($(".derived", card), d.derived);
+    body.innerHTML = `<p class="pt-line">Bệnh nhân: <b>${esc(patientSummary(p))}</b></p>` + renderDoseResult(d.results[0], false);
+  }
+  bindPatientForm(form, (p, persist) => { if (!persist) savePatient(p); run(p); });
+  run(loadPatient());
+}

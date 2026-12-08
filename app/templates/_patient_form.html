@@ -1,0 +1,50 @@
+<form class="pt-form" autocomplete="off" onsubmit="return false">
+  <div class="pt-grid">
+    <label>Tuổi
+      <span class="row"><input name="age" type="number" step="any" min="0" max="130" placeholder="VD 65">
+      <select name="age_unit"><option value="nam">năm</option><option value="thang">tháng</option></select></span></label>
+    <label>Giới
+      <select name="sex"><option value="">—</option><option value="M">Nam</option><option value="F">Nữ</option></select></label>
+    <label>Cân nặng (kg)<input name="weight" type="number" step="any" min="0" placeholder="VD 60"></label>
+    <label>Chiều cao (cm) <small class="muted">tuỳ chọn</small><input name="height" type="number" step="any" min="0" placeholder="BSA, Schwartz"></label>
+  </div>
+  <fieldset>
+    <legend>Chức năng thận</legend>
+    <div class="pt-grid">
+      <label>Creatinin huyết thanh
+        <span class="row"><input name="scr" type="number" step="any" min="0" placeholder="VD 110">
+        <select name="scr_unit"><option value="umol">µmol/L</option><option value="mgdl">mg/dL</option></select></span></label>
+      <label>hoặc ClCr / eGFR đã biết (mL/phút)<input name="gfr" type="number" step="any" min="0" placeholder="ưu tiên nếu nhập"></label>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>Chức năng gan</legend>
+    <label>Mức độ
+      <select name="hepatic">
+        <option value="unknown">Chưa rõ</option><option value="none">Bình thường</option>
+        <option value="A">Child-Pugh A — suy gan nhẹ</option><option value="B">Child-Pugh B — trung bình</option>
+        <option value="C">Child-Pugh C — nặng</option>
+      </select></label>
+    <details class="cp">
+      <summary>Tính điểm Child-Pugh từ xét nghiệm</summary>
+      <div class="pt-grid">
+        <label>Bilirubin TP<span class="row"><input name="bilirubin" type="number" step="any" min="0">
+          <select name="bili_unit"><option value="umol">µmol/L</option><option value="mgdl">mg/dL</option></select></span></label>
+        <label>Albumin (g/L)<input name="albumin" type="number" step="any" min="0"></label>
+        <label>INR<input name="inr" type="number" step="any" min="0"></label>
+        <label>Cổ trướng<select name="ascites"><option value="">—</option><option value="none">Không</option>
+          <option value="mild">Nhẹ</option><option value="severe">Vừa – nặng</option></select></label>
+        <label>Bệnh não gan<select name="enceph"><option value="">—</option><option value="none">Không</option>
+          <option value="mild">Độ 1–2</option><option value="severe">Độ 3–4</option></select></label>
+      </div>
+    </details>
+  </fieldset>
+  <div class="female-only">
+    <label class="toggle"><input type="checkbox" name="pregnant"> Đang có thai</label>
+    <label class="toggle"><input type="checkbox" name="breastfeeding"> Đang cho con bú</label>
+  </div>
+  <div class="pt-actions">
+    <button type="button" class="btn pt-save">Lưu & tính</button>
+    <button type="button" class="btn ghost pt-clear">Xoá hồ sơ</button>
+  </div>
+</form>

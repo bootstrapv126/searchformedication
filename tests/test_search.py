@@ -4,7 +4,7 @@ def titles(res):
 
 def test_index_metadata(engine):
     engine.refresh()
-    assert len(engine.drugs) == 5
+    assert len(engine.drugs) == 6
     assert engine.categories == ["HDSD THUỐC TÂY Y", "HƯỚNG DẪN SỬ DỤNG THUỐC ĐÔNG Y"]
     d = next(x for x in engine.drugs if x["title"].startswith("Midatan"))
     assert d["ingredient_list"] == ["Amoxicilin", "Acid clavulanic"]
@@ -103,4 +103,4 @@ def test_incremental_reindex(settings, engine):
     from app.indexer import build_index
 
     stats = build_index(settings, workers=1)
-    assert stats["indexed"] == 0 and stats["unchanged"] == 5
+    assert stats["indexed"] == 0 and stats["unchanged"] == 6

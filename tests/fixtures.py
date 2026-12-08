@@ -40,9 +40,12 @@ Amoxicilin (dưới dạng amoxicilin trihydrat) 500 mg; Acid clavulanic (dướ
 3. CHỈ ĐỊNH:
 Nhiễm khuẩn đường hô hấp, viêm tai giữa ở trẻ em và người lớn.
 4. LIỀU DÙNG:
-Người lớn: 1 viên x 2 lần/ngày. Suy thận nặng cần giảm liều.
+Người lớn và trẻ em trên 40 kg: 1 viên x 2 lần/ngày.
+Trẻ em dưới 40 kg: 20-40 mg/kg/ngày (tính theo amoxicilin), chia 3 lần, tối đa 1,5 g/ngày.
+Suy thận: ClCr 10-30 ml/phút: 1 viên mỗi 12 giờ. ClCr dưới 10 ml/phút: 1 viên mỗi 24 giờ.
+Suy gan: thận trọng, theo dõi chức năng gan định kỳ.
 5. CHỐNG CHỈ ĐỊNH:
-Tiền sử dị ứng với penicilin.
+Tiền sử dị ứng với penicilin. Trẻ em dưới 3 tháng tuổi.
 9. TƯƠNG TÁC:
 Probenecid làm tăng nồng độ amoxicilin. Dùng cùng allopurinol làm tăng nguy cơ phát ban.
 """,
@@ -50,6 +53,25 @@ Probenecid làm tăng nồng độ amoxicilin. Dùng cùng allopurinol làm tăn
 THÀNH PHẦN: Amoxicilin 500 mg
 CHỈ ĐỊNH: Nhiễm khuẩn đường tiết niệu.
 CHỐNG CHỈ ĐỊNH: Quá mẫn với penicilin.
+""",
+    "HDSD THUỐC TÂY Y/Paracetamol 250mg.pdf": """PARACETAMOL 250mg (gói bột)
+1. THÀNH PHẦN:
+Paracetamol 250 mg
+3. CHỈ ĐỊNH:
+Giảm đau, hạ sốt.
+4. LIỀU DÙNG:
+Người lớn và trẻ em trên 12 tuổi: 500 mg - 1 g mỗi 4-6 giờ, tối đa 4 g/ngày.
+Trẻ em:
+- Từ 1 tháng đến 12 tuổi: 10-15 mg/kg/lần, cách 4-6 giờ, tối đa 60 mg/kg/ngày.
+Bệnh nhân suy thận
+ClCr dưới 10 ml/phút: khoảng cách giữa các lần dùng ít nhất 8 giờ.
+Suy gan nhẹ đến trung bình: dùng liều thấp nhất có hiệu quả.
+5. CHỐNG CHỈ ĐỊNH:
+Suy gan nặng. Quá mẫn với paracetamol.
+6. CẢNH BÁO VÀ THẬN TRỌNG:
+Người cao tuổi: theo dõi chức năng gan, thận.
+7. PHỤ NỮ CÓ THAI VÀ CHO CON BÚ:
+Phụ nữ có thai: chỉ dùng khi thật cần thiết.
 """,
     "HƯỚNG DẪN SỬ DỤNG THUỐC ĐÔNG Y/Hoạt huyết dưỡng não.pdf": """HOẠT HUYẾT DƯỠNG NÃO
 THÀNH PHẦN: Đinh lăng ........ 150 mg

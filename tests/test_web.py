@@ -30,7 +30,7 @@ def test_pages(client):
     assert client.get(f"/pdf/{did}").headers["content-type"] == "application/pdf"
     assert client.get("/tuong-tac").status_code == 200
     assert client.get(f"/so-sanh?ids={did}").status_code == 200
-    assert client.get("/api/stats").json()["drugs"] == 5
+    assert client.get("/api/stats").json()["drugs"] == 6
 
 
 def test_interactions_api(client):

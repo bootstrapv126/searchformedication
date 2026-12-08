@@ -10,7 +10,9 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from .dosing import Patient, derive, derived_dict, personalize
 
 from . import __version__
 from .config import get_settings
@@ -88,6 +90,11 @@ def compare_page(request: Request, ids: str = ""):
     return templates.TemplateResponse(request, "compare.html", _ctx(request, cmp=engine.compare(id_list), ids=id_list))
 
 
+@app.get("/tinh-lieu", response_class=HTMLResponse)
+def dose_page(request: Request):
+    return templates.TemplateResponse(request, "dose.html", _ctx(request))
+
+
 @app.get("/pdf/{drug_id}")
 def pdf(drug_id: int):
     d = engine.drug(drug_id)
@@ -135,6 +142,44 @@ def api_interactions(body: InteractionRequest):
     if len(items) < 2:
         raise HTTPException(400, "Cần ít nhất 2 thuốc")
     return engine.interactions(items)
+
+
+class PatientIn(BaseModel):
+    age: float | None = Field(None, ge=0, le=130)
+    age_unit: str = Field("nam", pattern="^(nam|thang)$")
+    sex: str | None = Field(None, pattern="^(M|F)$")
+    weight: float | None = Field(None, gt=0, le=400)
+    height: float | None = Field(None, ge=30, le=250)
+    scr: float | None = Field(None, gt=0, le=3000)
+    scr_unit: str = Field("umol", pattern="^(umol|mgdl)$")
+    gfr: float | None = Field(None, ge=0, le=250)
+    hepatic: str = Field("unknown", pattern="^(unknown|none|A|B|C)$")
+    bilirubin: float | None = Field(None, ge=0, le=1500)
+    bili_unit: str = Field("umol", pattern="^(umol|mgdl)$")
+    albumin: float | None = Field(None, ge=5, le=70)
+    inr: float | None = Field(None, ge=0.5, le=15)
+    ascites: str | None = Field(None, pattern="^(none|mild|severe)$")
+    enceph: str | None = Field(None, pattern="^(none|mild|severe)$")
+    pregnant: bool = False
+    breastfeeding: bool = False
+
+
+class DoseRequest(BaseModel):
+    patient: PatientIn
+    drug_ids: list[int] = []
+
+
+@app.post("/api/dose")
+def api_dose(body: DoseRequest):
+    """Chỉ số bệnh nhân + đối chiếu liều/chống chỉ định trong tờ HDSD của các thuốc đã chọn."""
+    p = Patient(**body.patient.model_dump())
+    d = derive(p)
+    results = []
+    for did in body.drug_ids[:20]:
+        drug = engine.drug(did)
+        if drug:
+            results.append(personalize(drug, p, d))
+    return {"derived": derived_dict(d), "results": results}
 
 
 @app.get("/api/stats")

@@ -6,6 +6,7 @@
     <a href="javascript:history.back()" class="back">← Quay lại</a>
     <h3>Mục lục</h3>
     <ul>
+      <li><a href="#dose-card">Liều cho bệnh nhân</a></li>
       {% for s in d.sections %}
       <li><a href="#s{{ loop.index }}">{{ s.label }}{% if s.hits %} <span class="badge">{{ s.hits }}</span>{% endif %}</a></li>
       {% endfor %}
@@ -32,6 +33,15 @@
       </div>
       {% if d.char_count < 50 %}<p class="warn">Không trích được chữ từ PDF này (có thể là bản scan). Hãy cài OCR rồi lập chỉ mục lại, hoặc xem PDF gốc.</p>{% endif %}
     </header>
+    <section class="sec dose-sec" id="dose-card" data-drug="{{ d.id }}">
+      <h2>Liều cho bệnh nhân của bạn</h2>
+      <div class="dose-body"></div>
+      <details class="pt-inline">
+        <summary>Nhập / sửa hồ sơ bệnh nhân</summary>
+        {% include "_patient_form.html" %}
+        <div class="derived"></div>
+      </details>
+    </section>
     {% for s in d.sections %}
     <section class="sec" id="s{{ loop.index }}" data-key="{{ s.key }}">
       <h2>{{ s.label }} {% if s.title and s.title != s.label %}<small>{{ s.title }}</small>{% endif %}</h2>
@@ -47,4 +57,4 @@
   </article>
 </div>
 {% endblock %}
-{% block scripts %}<script>initDrugPage();</script>{% endblock %}
+{% block scripts %}<script>initDrugPage(); initDoseCard();</script>{% endblock %}
