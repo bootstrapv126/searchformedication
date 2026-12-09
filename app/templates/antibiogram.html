@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Gợi ý kháng sinh{% endblock %}
+{% block nav_abx %}active{% endblock %}
+{% block content %}
+<section class="abx-head">
+  <h1>Gợi ý kháng sinh <span class="muted small">theo kháng sinh đồ tích luỹ của bệnh viện</span></h1>
+  {% if not has_data %}
+  <p class="warn">Chưa có dữ liệu kháng sinh đồ. Nhập bằng lệnh: <code>python -m app.cli ksd-import file.pdf --name 2025-2026</code></p>
+  {% else %}
+  <form id="abx-form" class="abx-form" onsubmit="return false">
+    <label>Bộ dữ liệu
+      <select id="abx-ds">{% for n in datasets %}<option value="{{ n }}">{{ n }}</option>{% endfor %}</select></label>
+    <label>Khu vực
+      <select id="abx-area"><option value="">Toàn viện</option></select></label>
+    <label>Vị trí nhiễm khuẩn
+      <select id="abx-site"><option value="">Mọi vị trí</option></select></label>
+    <label class="grow">Vi khuẩn
+      <select id="abx-org"><option value="">— Chưa có kết quả cấy (điều trị kinh nghiệm) —</option></select></label>
+    <label class="toggle"><input type="checkbox" id="abx-severe"> Nhiễm khuẩn nặng / sốc nhiễm khuẩn (ngưỡng ≥90%)</label>
+  </form>
+  <div class="chips" id="abx-tabs">
+    <button type="button" class="chip active" data-tab="suggest">Gợi ý kháng sinh</button>
+    <button type="button" class="chip" data-tab="drug">Tra theo kháng sinh</button>
+  </div>
+  <div id="abx-drug-pick" class="abx-form" hidden>
+    <label class="grow">Kháng sinh <select id="abx-drug"></select></label>
+  </div>
+  {% endif %}
+</section>
+<section id="abx-out"></section>
+<details class="abx-help">
+  <summary>Cách tính và giới hạn</summary>
+  <ul>
+    <li><b>Tỷ lệ nhạy</b> = số chủng nhạy / số chủng phân lập (của các nhóm có dữ liệu cho kháng sinh đó). Bảng gốc không ghi số chủng được làm KSĐ, nên đây là <b>ước tính tối thiểu</b>: chủng không được thử bị tính như không nhạy.</li>
+    <li><b>Ngưỡng</b> điều trị kinh nghiệm: ≥80% chủng nhạy; ≥90% khi nhiễm khuẩn nặng/sốc. Nhóm &lt;30 chủng có độ tin cậy thấp (CLSI M39 khuyến nghị ≥30 chủng).</li>
+    <li><b>Ưu tiên phổ hẹp</b> theo phân loại AWaRe của WHO: <span class="aw aw-A">Tiếp cận</span> → <span class="aw aw-W">Theo dõi</span> → <span class="aw aw-R">Dự trữ</span>.</li>
+    <li>Tự loại kháng sinh vi khuẩn <b>đề kháng tự nhiên</b> (EUCAST), kháng sinh <b>không phù hợp vị trí</b> (nitrofurantoin/fosfomycin uống chỉ cho tiết niệu; tigecyclin không cho NK huyết/tiết niệu; daptomycin không cho viêm phổi…) và cột <b>số liệu nghi ngờ</b>.</li>
+    <li><b>Điều trị kinh nghiệm</b>: độ bao phủ = tổng chủng nhạy của mọi vi khuẩn phân lập tại vị trí / tổng số chủng; phối hợp 2 thuốc tính theo cận dưới (mỗi vi khuẩn lấy thuốc có nhiều chủng nhạy hơn).</li>
+    <li>Kết quả là gợi ý tham khảo dựa trên dịch tễ đề kháng tại chỗ — luôn kết hợp lâm sàng, phác đồ bệnh viện và kháng sinh đồ của chính người bệnh; xuống thang khi có kết quả cấy.</li>
+  </ul>
+  <p class="small"><a href="/api/ksd/export.csv" id="abx-export">Tải dữ liệu đang dùng (CSV)</a> — có thể sửa trong Excel rồi nhập lại bằng <code>ksd-import</code>.</p>
+</details>
+{% endblock %}
+{% block scripts %}{% if has_data %}<script>initAntibiogram();</script>{% endif %}{% endblock %}

@@ -16,6 +16,7 @@ from .dosing import Patient, derive, derived_dict, personalize
 
 from . import __version__
 from .ai_history import AIHistory
+from .antibiogram import ABX, AWARE_LABEL, AntibiogramStore
 from .ai_lookup import STATUS_LABELS, AILookup, AskRequest, domain_groups, patient_summary, sse
 from .config import get_settings
 from .search import SearchEngine, highlight_html
@@ -25,6 +26,7 @@ settings = get_settings()
 engine = SearchEngine(settings.db_path)
 ai_history = AIHistory(settings.ai_db_path)
 ai = AILookup(settings, ai_history, engine)
+ksd = AntibiogramStore(settings.data_dir / "antibiogram")
 HERE = Path(__file__).parent
 
 app = FastAPI(title="Tra cứu thuốc chuyên sâu", version=__version__)
@@ -121,6 +123,13 @@ def ai_record_page(request: Request, qid: int):
         raise HTTPException(404, "Không tìm thấy bản ghi")
     return templates.TemplateResponse(request, "ai_record.html", _ctx(
         request, rec=rec, status_label=STATUS_LABELS.get(rec["status"], rec["status"])))
+
+
+@app.get("/khang-sinh", response_class=HTMLResponse)
+def abx_page(request: Request):
+    ab = ksd.get()
+    return templates.TemplateResponse(request, "antibiogram.html", _ctx(
+        request, datasets=ksd.names(), has_data=ab is not None, aware=AWARE_LABEL))
 
 
 @app.get("/pdf/{drug_id}")
@@ -289,6 +298,51 @@ def api_ai_export(format: str = Query("json", pattern="^(json|csv)$")):
                         headers={"Content-Disposition": 'attachment; filename="lich_su_ai.csv"'})
     return JSONResponse(ai_history.export_all(),
                         headers={"Content-Disposition": 'attachment; filename="lich_su_ai.json"'})
+
+
+# ---------------------------------------------------------------------------
+# Kháng sinh đồ & gợi ý kháng sinh
+# ---------------------------------------------------------------------------
+
+def _ksd(dataset: str | None):
+    ab = ksd.get(dataset)
+    if ab is None:
+        raise HTTPException(404, "Chưa có dữ liệu kháng sinh đồ (dùng: python -m app.cli ksd-import <file>)")
+    return ab
+
+
+@app.get("/api/ksd/options")
+def api_ksd_options(dataset: str | None = None):
+    return _ksd(dataset).options() | {"datasets": ksd.names()}
+
+
+@app.get("/api/ksd/organism")
+def api_ksd_organism(org: str, area: str = "", site: str = "", severe: bool = False, dataset: str | None = None):
+    return _ksd(dataset).for_organism(org, area, site, severe)
+
+
+@app.get("/api/ksd/empiric")
+def api_ksd_empiric(area: str = "", site: str = "", severe: bool = False, dataset: str | None = None):
+    return _ksd(dataset).empiric(area, site, severe)
+
+
+@app.get("/api/ksd/drug")
+def api_ksd_drug(drug: str, area: str = "", dataset: str | None = None):
+    if drug not in ABX and drug not in _ksd(dataset).antibiotics:
+        raise HTTPException(404, "Không có kháng sinh này trong dữ liệu")
+    return _ksd(dataset).for_drug(drug, area)
+
+
+@app.get("/api/ksd/export.csv")
+def api_ksd_export(dataset: str | None = None):
+    import json as _json
+
+    from .antibiogram_import import to_csv
+
+    ab = _ksd(dataset)
+    data = _json.loads(ksd.files()[ab.name].read_text(encoding="utf-8"))
+    return Response(to_csv(data), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="khang_sinh_do_{ab.name}.csv"'})
 
 
 @app.get("/api/stats")

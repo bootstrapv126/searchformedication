@@ -18,6 +18,7 @@ dạng PDF lưu trên [thư mục Google Drive](https://drive.google.com/drive/f
 | **Tính liều theo bệnh nhân** | Nhập tuổi, giới, cân nặng, chiều cao, creatinin (hoặc ClCr/eGFR), chức năng gan (Child-Pugh), có thai/cho con bú → xem mục bên dưới. |
 | **Hỏi AI trên nguồn uy tín** | Đặt câu hỏi tự do → Claude tìm web **chỉ trong các tên miền y khoa uy tín** (FDA/DailyMed, PubMed/NIH, EMA, NICE/BNF, WHO, Cochrane, Bộ Y tế, Cục Quản lý Dược…), đối chiếu với tờ HDSD nội bộ và hồ sơ bệnh nhân, trả lời tiếng Việt có **trích dẫn [n]** tới nguồn. |
 | **Lịch sử AI để truy xuất** | Mọi câu trả lời được lưu (câu hỏi, nội dung, nguồn, trích đoạn, thuốc liên quan, hồ sơ BN). Tìm lại không dấu, đánh dấu ★, ghi chú, xuất CSV/JSON; tự gợi ý câu trả lời cũ khi gõ câu hỏi tương tự, khi tìm kiếm và trên trang thuốc. |
+| **Gợi ý kháng sinh** | Từ **kháng sinh đồ tích luỹ của bệnh viện** (PDF/CSV): chọn khu vực, vị trí nhiễm khuẩn, vi khuẩn → kháng sinh đạt ngưỡng nhạy, ưu tiên phổ hẹp (WHO AWaRe), loại đề kháng tự nhiên và thuốc không hợp vị trí; chưa có kết quả cấy → độ bao phủ kinh nghiệm và phối hợp 2 thuốc. |
 | **So sánh** | Đặt 2–4 tờ HDSD cạnh nhau theo từng mục. |
 | **OCR** | Tờ HDSD dạng ảnh scan được OCR tiếng Việt (Tesseract) khi lập chỉ mục. |
 | **Bảo mật** | Tuỳ chọn yêu cầu đăng nhập (`APP_USERNAME`/`APP_PASSWORD`). |
@@ -92,6 +93,50 @@ Creatinin nhập theo µmol/L hoặc mg/dL; nếu nhập ClCr/eGFR trực tiếp
 **Giới hạn:** hệ thống chỉ tính những gì tờ HDSD viết ra và hiểu được qua mẫu câu; tờ OCR kém chất lượng hoặc diễn đạt
 lạ có thể bị bỏ sót. Mọi kết quả hiển thị kèm nguyên văn để người dùng thẩm định — không thay thế đánh giá lâm sàng.
 
+## Gợi ý kháng sinh theo kháng sinh đồ (`/khang-sinh`)
+
+Dữ liệu kèm sẵn: `app/antibiogram_data/2024-2025.json`, đọc tự động từ PDF kháng sinh đồ 2024–2025
+(86 dòng, 49 kháng sinh, 1.182 chủng; tổng theo khu vực/vị trí đã khớp với dòng tổng trong PDF).
+
+**Hai chế độ**
+
+* **Đã biết vi khuẩn** (đã có kết quả nuôi cấy/định danh): kháng sinh được xếp thành *Đạt ngưỡng*
+  (≥ 80%, hoặc ≥ 90% khi tick *nhiễm khuẩn nặng*), *Cân nhắc/phối hợp* (60% – dưới ngưỡng),
+  *Không khuyến cáo* (< 60%), *Không hợp vị trí*, *Đề kháng tự nhiên* (EUCAST expected phenotypes),
+  *Số liệu nghi ngờ*. Gợi ý đầu tay = thuốc đạt ngưỡng có phổ hẹp nhất theo **WHO AWaRe**
+  (Tiếp cận → Theo dõi → Dự trữ). Kèm dấu hiệu MRSA, gợi ý ESBL, kháng carbapenem, VRE và lưu ý theo vi khuẩn
+  (AmpC, CRAB, Pseudomonas, S. maltophilia, CoNS trong máu…).
+* **Điều trị kinh nghiệm** (chưa có kết quả cấy): phân bố vi khuẩn tại vị trí, độ bao phủ của từng kháng sinh
+  trên *mọi* chủng phân lập, phối hợp 2 kháng sinh tốt nhất (cận dưới), bảng nhiệt vi khuẩn × kháng sinh.
+
+Quy tắc vị trí: nitrofurantoin, fosfomycin uống, norfloxacin chỉ cho nhiễm khuẩn tiết niệu; moxifloxacin,
+tigecyclin, clindamycin, macrolid không dùng cho tiết niệu; tigecyclin không cho nhiễm khuẩn huyết;
+daptomycin không cho viêm phổi; rifampicin, acid fusidic không đơn trị; Gentamicin-Syn chỉ là test hiệp đồng.
+Khi một nhóm (khu vực + vị trí + vi khuẩn) có < 10 chủng, phạm vi tự mở rộng (mọi khu vực → mọi vị trí →
+toàn viện) và có ghi chú; < 30 chủng bị gắn cờ "độ tin cậy thấp" (CLSI M39).
+
+**Cập nhật dữ liệu năm mới**
+
+```bash
+python -m app.cli ksd-import KSD_2025-2026.pdf --name 2025-2026 --title "Kháng sinh đồ 2025–2026"
+python -m app.cli ksd-import ksd.csv --name 2025-2026        # hoặc từ CSV
+python -m app.cli ksd "E. coli" --area non-ICU --site "Nước tiểu" --severe   # xem gợi ý trên dòng lệnh
+```
+
+Bộ dữ liệu được lưu ở `data/antibiogram/` và hiện trong ô *Bộ dữ liệu*. CSV có cột `area, site, organism, n`
+rồi mỗi kháng sinh một cột (số chủng nhạy); có thể thêm cột `<Kháng sinh>|tested` (số chủng được làm KSĐ)
+để tính %S chính xác. Xuất mẫu CSV từ dữ liệu hiện có: `/api/ksd/export.csv`.
+
+**Giới hạn cần biết**
+
+* PDF chỉ ghi *số chủng nhạy*, không ghi số chủng được làm KSĐ với từng kháng sinh → %S = số nhạy / tổng
+  chủng có dữ liệu với thuốc đó, là **cận dưới**. Bổ sung cột `|tested` để có số chính xác.
+* Trang *Kiểm tra chất lượng số liệu* phát hiện điểm bất thường (ví dụ Ertapenem nhạy nhiều hơn hẳn Meropenem,
+  Levofloxacin nhiều hơn hẳn Ciprofloxacin, Ampicilin nhiều hơn Penicilin G ở tụ cầu, có chủng "nhạy" với kháng sinh
+  mà vi khuẩn đề kháng tự nhiên) — các ô/cột này bị loại khỏi gợi ý cho tới khi được khoa Vi sinh xác nhận.
+* Kháng sinh đồ tích luỹ chỉ hướng dẫn điều trị **kinh nghiệm**; khi có kháng sinh đồ của chính bệnh nhân,
+  dùng kết quả đó. Liều, PK/PD, dị ứng, chức năng thận/gan, thai kỳ và hướng dẫn của bệnh viện vẫn quyết định.
+
 ## Hỏi AI (`/hoi-ai`) và lịch sử (`/lich-su-ai`)
 
 **Cấu hình xác thực** (trên máy chạy web):
@@ -135,6 +180,11 @@ bản ghi lịch sử.
 | `GET /api/ai/history?q=&drug=&starred=&limit=&offset=` | Danh sách / tìm toàn văn lịch sử AI |
 | `GET/PATCH/DELETE /api/ai/history/{id}` | Xem, đánh dấu (`starred`) / ghi chú (`note`), xoá một bản ghi |
 | `GET /api/ai/export?format=csv\|json` | Xuất toàn bộ lịch sử |
+| `GET /api/ksd/options?dataset=` | Danh sách bộ dữ liệu, khu vực, vị trí, vi khuẩn, kháng sinh, kiểm tra chất lượng |
+| `GET /api/ksd/organism?org=&area=&site=&severe=&dataset=` | Gợi ý kháng sinh cho một vi khuẩn |
+| `GET /api/ksd/empiric?area=&site=&severe=&dataset=` | Điều trị kinh nghiệm: phân bố vi khuẩn, độ bao phủ, phối hợp 2 thuốc, ma trận |
+| `GET /api/ksd/drug?drug=&area=&dataset=` | Tỷ lệ nhạy của một kháng sinh trên từng vi khuẩn |
+| `GET /api/ksd/export.csv?dataset=` | Xuất kháng sinh đồ dạng CSV (mẫu để nhập năm sau) |
 | `GET /api/stats` | Thống kê chỉ mục |
 
 Mã mục (`section`): `thanh_phan, chi_dinh, lieu_dung, chong_chi_dinh, than_trong, thai_ky, lai_xe, tuong_tac, tac_dung_phu, qua_lieu, duoc_luc, duoc_dong, bao_quan`.
@@ -152,9 +202,12 @@ app/
   dosing.py       chỉ số bệnh nhân (ClCr, eGFR, BSA, Child-Pugh) + đối chiếu & tính liều từ tờ HDSD
   ai_lookup.py    hỏi Claude + web search/fetch giới hạn nguồn uy tín, ghép trích dẫn
   ai_history.py   lưu & tìm lại lịch sử hỏi AI (SQLite FTS5 riêng)
+  antibiogram_import.py  đọc kháng sinh đồ từ PDF (bảng pivot, chữ xoay) / CSV, đối chiếu dòng tổng
+  antibiogram.py  gợi ý kháng sinh: ngưỡng %S, AWaRe, đề kháng tự nhiên, quy tắc vị trí, kinh nghiệm
+  antibiogram_data/  kháng sinh đồ kèm sẵn (JSON)
   main.py         FastAPI + giao diện (templates/, static/)
   cli.py          dòng lệnh
-tests/            58 test (phần AI dùng client giả lập, không gọi API thật), dùng PDF giả lập (pytest)
+tests/            72 test (phần AI dùng client giả lập, không gọi API thật), dùng PDF giả lập (pytest)
 ```
 
 Chạy test: `pip install -r requirements-dev.txt && pytest`

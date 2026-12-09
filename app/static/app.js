@@ -712,3 +712,195 @@ const showAIBox = debounce(async (q) => {
     <a class="btn" href="/hoi-ai?q=${encodeURIComponent(q)}">Hỏi AI: “${esc(q.length > 60 ? q.slice(0, 60) + "…" : q)}”</a></div>${savedCards(items)}`;
   box.hidden = false;
 }, 350);
+
+/* ======================================================== Gợi ý kháng sinh */
+const ABX_STATUS = {
+  good: ["Đạt ngưỡng — có thể chọn", "ok"], maybe: ["Cân nhắc / phối hợp (60% – dưới ngưỡng)", "mid"],
+  poor: ["Không khuyến cáo theo kinh nghiệm (<60%)", "bad"], site: ["Không phù hợp vị trí nhiễm khuẩn", "gray"],
+  suspect: ["Số liệu nghi ngờ — không dùng để quyết định", "gray"], intrinsic: ["Đề kháng tự nhiên", "gray"],
+  test: ["Test hỗ trợ", "gray"], nodata: ["Không có số liệu", "gray"],
+};
+const pctClass = (p, target) => p == null ? "na" : p >= target ? "ok" : p >= 60 ? "mid" : "bad";
+const awBadge = (a, label) => `<span class="aw aw-${a || "U"}" title="Phân loại AWaRe của WHO">${esc(label)}</span>`;
+const bar = (p, target) => p == null ? `<span class="muted">—</span>` :
+  `<span class="pbar ${pctClass(p, target)}"><i style="width:${Math.max(2, p)}%"></i><b>${n(p)}%</b></span>`;
+const leafletLink = (vi) => `<a class="mini-link" href="/?q=${encodeURIComponent(vi.split(/[ (+]/)[0])}" title="Tìm tờ HDSD trong kho">HDSD</a>`;
+
+function initAntibiogram() {
+  const el = { ds: $("#abx-ds"), area: $("#abx-area"), site: $("#abx-site"), org: $("#abx-org"), severe: $("#abx-severe"), drug: $("#abx-drug"), out: $("#abx-out") };
+  const params = new URLSearchParams(location.search);
+  let tab = params.get("tab") || "suggest", opts = null;
+  if (params.get("dataset")) el.ds.value = params.get("dataset");
+  el.severe.checked = params.get("severe") === "1";
+
+  async function loadOptions(keep) {
+    opts = await getJSON(`/api/ksd/options?dataset=${encodeURIComponent(el.ds.value)}`);
+    const fill = (sel, items, first, get) => {
+      const cur = keep ? sel.value : null;
+      sel.innerHTML = first + items.map((x) => `<option value="${esc(get(x)[0])}">${esc(get(x)[1])}</option>`).join("");
+      if (cur && [...sel.options].some((o) => o.value === cur)) sel.value = cur;
+    };
+    fill(el.area, opts.areas, `<option value="">Toàn viện (${opts.total} chủng)</option>`, (a) => [a.key, `${a.key} (${a.n} chủng)`]);
+    fill(el.site, opts.sites, `<option value="">Mọi vị trí</option>`, (s) => [s.key, `${s.label} (${s.n})`]);
+    fill(el.org, opts.organisms, `<option value="">— Chưa có kết quả cấy (điều trị kinh nghiệm) —</option>`, (o) => [o.key, `${o.name} (${o.n})`]);
+    fill(el.drug, opts.antibiotics, "", (a) => [a.key, a.vi === a.key ? a.key : `${a.vi} (${a.key})`]);
+    $("#abx-export").href = `/api/ksd/export.csv?dataset=${encodeURIComponent(el.ds.value)}`;
+  }
+
+  function sync() {
+    const p = new URLSearchParams();
+    if (el.ds.value !== el.ds.options[0].value) p.set("dataset", el.ds.value);
+    for (const k of ["area", "site", "org"]) if (el[k].value) p.set(k, el[k].value);
+    if (el.severe.checked) p.set("severe", "1");
+    if (tab !== "suggest") { p.set("tab", tab); p.set("drug", el.drug.value); }
+    history.replaceState(null, "", p.toString() ? `/khang-sinh?${p}` : "/khang-sinh");
+    $$("#abx-tabs .chip").forEach((c) => c.classList.toggle("active", c.dataset.tab === tab));
+    $("#abx-drug-pick").hidden = tab !== "drug";
+    el.org.closest("label").hidden = tab === "drug";
+    el.severe.closest("label").hidden = tab === "drug";
+  }
+
+  let seq = 0;
+  async function run() {
+    sync();
+    const my = ++seq;
+    const q = new URLSearchParams({ dataset: el.ds.value, area: el.area.value, site: el.site.value, severe: el.severe.checked });
+    el.out.innerHTML = `<p class="muted">Đang tính…</p>`;
+    try {
+      let html;
+      if (tab === "drug") html = drugView(await getJSON(`/api/ksd/drug?drug=${encodeURIComponent(el.drug.value)}&${q}`));
+      else if (el.org.value) html = orgView(await getJSON(`/api/ksd/organism?org=${encodeURIComponent(el.org.value)}&${q}`));
+      else html = empiricView(await getJSON(`/api/ksd/empiric?${q}`));
+      if (my === seq) el.out.innerHTML = html + suspectBox();
+    } catch (e) { el.out.innerHTML = `<p class="warn">Lỗi: ${esc(e.message)}</p>`; }
+  }
+
+  const siteLabel = () => el.site.value ? el.site.selectedOptions[0].textContent.replace(/\s*\(\d+\)$/, "") : "mọi vị trí";
+  const areaLabel = () => el.area.value || "toàn viện";
+
+  function aiLink(title, items, target) {
+    const top = items.slice(0, 10).map((i) => `${i.vi} ${n(i.pct)}%`).join("; ");
+    const q = `${title}. Kháng sinh đồ tích luỹ tại bệnh viện (${el.ds.value}, ${areaLabel()}, ${siteLabel()}) — tỷ lệ chủng nhạy: ${top}. ` +
+      `Hãy đề xuất lựa chọn kháng sinh${el.severe.checked ? " cho bệnh nhân nặng/sốc nhiễm khuẩn" : ""}, liều, đường dùng, thời gian điều trị theo hướng dẫn hiện hành và cách xuống thang.`;
+    return `<a class="btn ghost" href="/hoi-ai?q=${encodeURIComponent(q)}">Hỏi AI phác đồ (kèm số liệu này)</a>`;
+  }
+
+  function drugRows(items, target) {
+    return items.map((i) => `<tr>
+      <td><b>${esc(i.vi)}</b>${i.vi !== i.key ? `<div class="muted small">${esc(i.key)}</div>` : ""}</td>
+      <td class="small">${esc(i.cls)}</td>
+      <td>${awBadge(i.aware, i.aware_label)}</td>
+      <td>${bar(i.pct, target)}<div class="muted small">${i.s}/${i.den} chủng${i.exact ? "" : " (tối thiểu)"}</div></td>
+      <td class="small">${i.overall_pct != null ? n(i.overall_pct) + "%" : "—"}</td>
+      <td class="small">${[...i.reasons, ...i.flags].map((f) => `<div>• ${esc(f)}</div>`).join("")}</td>
+      <td>${leafletLink(i.vi)}</td></tr>`).join("");
+  }
+  const table = (body) => `<div class="tbl"><table class="abx-table"><thead><tr><th>Kháng sinh</th><th>Nhóm</th><th>AWaRe</th>
+      <th>Tỷ lệ nhạy</th><th title="Mọi khu vực, mọi vị trí">Toàn viện</th><th>Lưu ý</th><th></th></tr></thead><tbody>${body}</tbody></table></div>`;
+
+  function orgView(r) {
+    if (!r.organism) return `<p class="empty">${esc(r.message || "Không có dữ liệu")}</p>`;
+    const g = r.groups, t = r.target;
+    const first = r.first_choice ? g.good.find((i) => i.key === r.first_choice) : null;
+    let h = `<div class="abx-summary card">
+      <h2>${esc(r.organism.name)} <span class="muted small">Gram ${esc(r.organism.gram)} · ${r.n} chủng · ${esc(areaLabel())} · ${esc(siteLabel())}</span></h2>
+      ${r.scope_note ? `<p class="warn small">${esc(r.scope_note)}</p>` : ""}
+      <div class="chips-i">${r.markers.map((m) => `<span class="chip-i ${m.pct >= 50 ? "lv-high" : m.pct >= 20 ? "lv-mid" : ""}">${esc(m.label)}: <b>${n(m.pct)}%</b></span>`).join("")}</div>`;
+    if (first) h += `<div class="first-choice"><span class="fc-label">Gợi ý đầu tay (phổ hẹp nhất đạt ngưỡng ${t}%)</span>
+        <b>${esc(first.vi)}</b> ${awBadge(first.aware, first.aware_label)} — ${n(first.pct)}% chủng nhạy (${first.s}/${first.den})
+        ${first.flags.length ? `<div class="small">${first.flags.map(esc).join(" · ")}</div>` : ""}</div>`;
+    else h += `<div class="first-choice none"><b>Không có kháng sinh đơn lẻ đạt ngưỡng ${t}%</b> với số liệu đủ tin cậy. Cân nhắc phối hợp theo bảng dưới, hội chẩn và điều chỉnh theo kháng sinh đồ của người bệnh.</div>`;
+    if (r.only_reserve) h += `<p class="warn small">Chỉ còn kháng sinh nhóm Dự trữ đạt ngưỡng — cần phê duyệt/hội chẩn theo quy định quản lý kháng sinh.</p>`;
+    const notes = [...r.notes, ...r.markers.filter((m) => m.note && m.pct >= 10).map((m) => m.note)];
+    if (notes.length) h += `<ul class="abx-notes">${notes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+    const dist = (arr, key) => arr.length > 1 ? `<span class="muted small">${arr.map((x) => `<a href="#" data-set="${key}" data-v="${esc(x.key)}">${esc(x.label)}: ${x.n}</a>`).join(" · ")}</span>` : "";
+    h += `<div class="small">Số chủng theo khu vực: ${dist(r.by_area, "area") || "—"}<br>Theo vị trí: ${dist(r.by_site, "site") || "—"}</div>`;
+    const all = [...g.good, ...g.maybe, ...g.poor];
+    h += `<div class="actions">${aiLink(`Nhiễm khuẩn ${siteLabel()} do ${r.organism.name}`, all, t)}</div></div>`;
+    for (const k of ["good", "maybe", "poor", "site", "suspect", "intrinsic", "test"]) {
+      if (!g[k] || !g[k].length) continue;
+      const [label, cls] = ABX_STATUS[k];
+      const open = ["good", "maybe"].includes(k) || (k === "poor" && !g.good.length);
+      h += `<details class="abx-sec sec-${cls}" ${open ? "open" : ""}><summary>${label} <span class="badge">${g[k].length}</span></summary>${table(drugRows(g[k], t))}</details>`;
+    }
+    return h;
+  }
+
+  function empiricView(r) {
+    if (!r.n) return `<p class="empty">Không có dữ liệu cho lựa chọn này.</p>`;
+    const t = r.target;
+    let h = `<div class="abx-summary card"><h2>Điều trị kinh nghiệm <span class="muted small">${esc(areaLabel())} · ${esc(siteLabel())} · ${r.n} chủng · Gram âm ${n(r.gram_split["-"])}% / Gram dương ${n(r.gram_split["+"])}%</span></h2>
+      <h3>Vi khuẩn thường gặp</h3><div class="org-bars">${r.organisms.slice(0, 10).map((o) => `
+        <a href="#" class="org-bar" data-org="${esc(o.key)}"><span>${esc(o.name)}</span><span class="pbar info"><i style="width:${o.pct}%"></i><b>${n(o.pct)}% · ${o.n}</b></span></a>`).join("")}</div>
+      <p class="muted small">Bấm vào vi khuẩn để xem gợi ý khi đã có kết quả cấy.</p>
+      <div class="actions">${aiLink(`Điều trị kháng sinh kinh nghiệm cho nhiễm khuẩn ${siteLabel()} (${areaLabel()}); vi khuẩn thường gặp: ${r.organisms.slice(0, 5).map((o) => `${o.name} ${n(o.pct)}%`).join(", ")}`, r.coverage, t)}</div></div>`;
+    const best = r.best_single ? r.coverage.find((c) => c.key === r.best_single) : null;
+    const topCombo = r.combos[0];
+    h += best
+      ? `<div class="first-choice"><span class="fc-label">Đơn trị liệu phổ hẹp nhất bao phủ ≥ ${t}% chủng phân lập</span><b>${esc(best.vi)}</b> ${awBadge(best.aware, best.aware_label)} — ${n(best.pct)}%</div>`
+      : `<div class="first-choice none"><b>Không có kháng sinh đơn lẻ bao phủ ≥ ${t}%</b> vi khuẩn thường gặp tại vị trí này.
+         ${topCombo ? `Phối hợp tốt nhất theo số liệu: <b>${esc(topCombo.vi[0])} + ${esc(topCombo.vi[1])}</b> (≥ ${n(topCombo.pct)}%)${topCombo.reserve ? ` — gồm ${topCombo.reserve} thuốc nhóm <b>Dự trữ</b>, chỉ dùng khi đã hội chẩn/duyệt theo chương trình quản lý kháng sinh` : ""}.` : ""}
+         Lấy bệnh phẩm cấy trước khi dùng kháng sinh và xuống thang theo kết quả.</div>`;
+    const covRow = (c) => `<tr class="${c.suspect ? "row-dim" : ""}"><td><b>${esc(c.vi)}</b></td><td>${awBadge(c.aware, c.aware_label)}</td>
+        <td>${bar(c.pct, t)}<div class="muted small">≈ ${c.s}/${r.n} chủng</div></td>
+        <td class="small">${c.suspect ? "• Số liệu nghi ngờ (cả cột)<br>" : ""}${c.flags.map((f) => `• ${esc(f)}`).join("<br>")}</td><td>${leafletLink(c.vi)}</td></tr>`;
+    const head = `<div class="tbl"><table class="abx-table"><thead><tr><th>Kháng sinh</th><th>AWaRe</th><th>Tỷ lệ chủng nhạy (mọi vi khuẩn)</th><th>Lưu ý</th><th></th></tr></thead><tbody>`;
+    const main = r.coverage.slice(0, 12), rest = r.coverage.slice(12);
+    h += `<details class="abx-sec sec-ok" open><summary>Độ bao phủ khi dùng đơn độc <span class="badge">${r.coverage.length}</span></summary>
+      ${head}${main.map(covRow).join("")}</tbody></table></div>
+      ${rest.length ? `<details><summary class="muted small">Xem thêm ${rest.length} kháng sinh bao phủ thấp</summary>${head}${rest.map(covRow).join("")}</tbody></table></div></details>` : ""}</details>`;
+    if (r.combos.length) h += `<details class="abx-sec sec-mid" open><summary>Phối hợp 2 kháng sinh (bao phủ tối thiểu)</summary>
+      <ul class="combo-list">${r.combos.map((c) => `<li><span class="pbar ${pctClass(c.pct, t)}"><i style="width:${c.pct}%"></i><b>≥ ${n(c.pct)}%</b></span>
+        <span><b>${esc(c.vi[0])}</b> <span class="plus">+</span> <b>${esc(c.vi[1])}</b>${c.reserve ? ` <span class="aw aw-R">${c.reserve} thuốc Dự trữ</span>` : ""}</span></li>`).join("")}</ul></details>`;
+    const m = r.matrix;
+    h += `<details class="abx-sec"><summary>Bảng kháng sinh đồ: vi khuẩn × kháng sinh (% chủng nhạy)</summary>
+      <div class="tbl matrix-wrap"><table class="matrix"><thead><tr><th>Vi khuẩn</th><th>n</th>${m.cols.map((c) => `<th><span>${esc(c.vi)}</span></th>`).join("")}</tr></thead><tbody>
+      ${m.rows.map((row) => `<tr><th>${esc(row.name)}</th><td>${row.n}</td>${row.cells.map((c, j) =>
+        c.k === "intrinsic" ? `<td class="cx" title="Đề kháng tự nhiên">R*</td>` : c.v == null ? `<td></td>` :
+        `<td class="c-${c.k === "suspect" ? "na" : pctClass(c.v, t)}" title="${esc(m.cols[j].vi)}: ${c.s}/${c.den}${c.k === "suspect" ? " — số liệu nghi ngờ" : ""}">${Math.round(c.v)}</td>`).join("")}</tr>`).join("")}
+      </tbody></table></div><p class="muted small">R* = đề kháng tự nhiên · ô xám = số liệu nghi ngờ · ô trống = không có dữ liệu.</p></details>`;
+    return h;
+  }
+
+  function drugView(r) {
+    const t = el.severe.checked ? 90 : 80;
+    return `<div class="abx-summary card"><h2>${esc(r.vi)} <span class="muted small">${esc(r.cls)} · ${awBadge("", r.aware_label)}</span></h2>
+      <p class="muted small">Tỷ lệ chủng nhạy theo từng vi khuẩn (${esc(areaLabel())}), chia theo vị trí.</p></div>
+      <div class="tbl"><table class="abx-table"><thead><tr><th>Vi khuẩn</th><th>Tỷ lệ nhạy</th><th>Theo vị trí</th></tr></thead><tbody>
+      ${r.organisms.map((o) => `<tr class="${o.intrinsic || o.suspect ? "row-dim" : ""}"><td><a href="#" data-org="${esc(o.key)}"><b>${esc(o.name)}</b></a>
+        ${o.intrinsic ? `<div class="small">Đề kháng tự nhiên</div>` : ""}${o.suspect ? `<div class="small">Số liệu nghi ngờ</div>` : ""}</td>
+        <td>${bar(o.pct, t)}<div class="muted small">${o.s}/${o.den} chủng</div></td>
+        <td class="small">${o.sites.map((s) => `<span class="site-pill ${s.blocked ? "blocked" : pctClass(s.pct, t)}" title="${esc(s.blocked || "")}">${esc(s.label)}: ${s.pct != null ? n(s.pct) + "%" : "—"} (${s.den})</span>`).join(" ")}</td></tr>`).join("")}
+      </tbody></table></div>`;
+  }
+
+  function suspectBox() {
+    if (!opts || (!opts.suspect.length && !opts.import_checks.length)) return "";
+    const col = opts.suspect.filter((s) => s.scope === "*" || ["entero", "nonfermenter", "staph", "enterococcus", "strep"].includes(s.scope));
+    const cell = opts.suspect.length - col.length;
+    return `<details class="abx-sec sec-gray"><summary>Kiểm tra chất lượng số liệu (${opts.suspect.length + opts.import_checks.length})</summary>
+      <ul class="abx-notes">${col.map((s) => `<li><b>${esc(s.drug)}</b> (${s.scope === "*" ? "cả cột" : esc(s.scope)}): ${esc(s.reason)}</li>`).join("")}
+      ${cell ? `<li>${cell} ô ghi có chủng nhạy với kháng sinh mà vi khuẩn đề kháng tự nhiên (đã bỏ qua khi gợi ý) — nên rà soát định danh/nhập liệu với khoa Vi sinh.</li>` : ""}
+      ${opts.import_checks.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></details>`;
+  }
+
+  el.out.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-org],[data-set]"); if (!a) return;
+    e.preventDefault();
+    if (a.dataset.org) { el.org.value = a.dataset.org; tab = "suggest"; }
+    else el[a.dataset.set].value = a.dataset.v;
+    run(); window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+  $("#abx-tabs").addEventListener("click", (e) => {
+    const c = e.target.closest(".chip"); if (!c) return;
+    tab = c.dataset.tab; run();
+  });
+  for (const k of ["area", "site", "org", "severe", "drug"]) el[k].addEventListener("change", run);
+  el.ds.addEventListener("change", async () => { await loadOptions(true); run(); });
+
+  loadOptions(false).then(() => {
+    for (const k of ["area", "site", "org"]) if (params.get(k)) el[k].value = params.get(k);
+    if (params.get("drug")) el.drug.value = params.get("drug");
+    run();
+  });
+}
